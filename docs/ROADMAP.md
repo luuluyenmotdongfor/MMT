@@ -1,20 +1,28 @@
-# Roadmap đề xuất
+# Việc tiếp theo sau 0.6
 
-Đây là thứ tự phát triển, không phải cam kết tiến độ hoặc thang chấm của thầy.
+Bản hiện tại khoảng 80%; xem bảng trọng số và bằng chứng trong PROJECT_STATUS.
 
-**Cập nhật 0.2.0:** đã gộp M2 và phần demo của M3 để có một vòng thao tác hoàn
-chỉnh; đã kiểm tra API/agent trên máy build, chờ chạy Windows. Tiếp theo là M4.
+1. **Kiểm chứng native Windows** khi có môi trường: idle/lock/sleep/qua ngày;
+   Tk hiển thị; LockWorkStation và đóng ứng dụng không quan trọng; giữ app được
+   bảo vệ. Không gọi kết quả fixture là bằng chứng Windows. Không bắt người dùng
+   gửi lại các kiểm tra M1 đã qua.
+2. **Windows Service + UI/tray**: tách phần có quyền hệ thống khỏi UI, chọn
+   named pipe có ACL hoặc IPC xác thực tương đương; kiểm tra session isolation,
+   start/stop/recovery/uninstall. Cần Windows thật; không biến agent user-session
+   hiện tại thành SYSTEM bằng một dòng lệnh rồi coi đã xong.
+3. **Danh tính ứng dụng**: kiểm tra Authenticode/nhà phát hành, chính sách cho
+   phiên bản app mới và runtime/UWP; thiết kế danh sách bảo vệ dựa trên danh tính,
+   không chỉ tên file. Giữ recheck PID + creation time trước thao tác.
+4. **DNS triển khai thực tế**: cấu hình/khôi phục DNS có backup, IPv6 và Secure DNS;
+   đánh giá DoH/VPN theo phạm vi thầy yêu cầu. Thêm nguồn danh mục có giấy phép,
+   cập nhật và xử lý sai phân loại. Không cam kết chặn tất cả.
+5. **Demo LAN/trình duyệt thật**: responsive trên điện thoại, CA trust, firewall
+   Private, mất/kết nối lại Wi-Fi; agent không dùng verify=False. Sau đó cải thiện
+   installer/autostart, đổi mật khẩu/revoke thiết bị nếu cần trong rubric.
+6. **Đối chiếu đề chính thức và chuẩn bị bảo vệ**: nhóm đọc DEMO_AND_DEFENSE,
+   chia phần, chụp/tự tạo dữ liệu demo không chứa thông tin riêng. Làm báo cáo môn
+   học sau khi biết mẫu nộp, tên thành viên, deadline và thang chấm.
 
-| Mốc | Kết quả cần thấy | Điều kiện chốt |
-|---|---|---|
-| M0 | Repo, README, .gitignore | Đã push `168eac3` |
-| M1 | Server HTTP chạy, `/health`, tài liệu API và hướng dẫn | Đã PASS 5/5 trên Linux 3.12.14 và Windows 3.13.13; chốt bằng commit/push |
-| M2 | Đăng nhập phụ huynh, ghép đôi/token thiết bị, heartbeat và SQLite | Hai tiến trình trao đổi thật; thấy online/offline; từ chối token sai |
-| M3 | Hạn mức, bộ đếm demo, yêu cầu thêm giờ, duyệt/từ chối và báo cáo cơ bản | Luồng end-to-end, dữ liệu tồn tại sau khởi động lại, không cộng đôi khi gửi lại |
-| M4 | Agent Windows thật, bộ đếm thực, thông báo, thao tác giới hạn đã chốt | Kiểm chứng idle/khóa/ngủ, quyền Windows và ranh giới service/UI |
-| M5 | Lịch/app controller và DNS proxy | Demo chặn thật trong phạm vi đã định; mô tả giới hạn, khôi phục cấu hình khi gỡ |
-| M6 | Offline, TLS, hồ sơ tuổi, lưu trữ 30 ngày, đóng gói và báo cáo | Kịch bản demo, checklist đối chiếu đề, nhóm giải thích được kiến trúc/giao thức |
-
-Chỉ bắt đầu phần phụ thuộc sau khi nền tảng cần thiết đã được kiểm chứng.
-Không dùng giao diện có số liệu cố định để chứng minh đã hoàn thành tính năng.
-Sau mỗi mốc: cập nhật code, tài liệu, bằng chứng và commit tương ứng.
+Mỗi mốc tiếp theo phải cập nhật PROJECT_STATUS, CHANGELOG, hướng dẫn và hai bản
+master prompt; gửi ZIP ổn định, ghi phần còn thiếu và hướng dẫn commit/push.
+Không tự nối GitHub. Người dùng ưu tiên tiếp tục công việc qua các tài khoản.

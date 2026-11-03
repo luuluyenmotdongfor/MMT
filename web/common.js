@@ -8,6 +8,12 @@ const duration = (seconds) => {
 };
 const clock = (seconds) => [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(v => String(Math.floor(v)).padStart(2, "0")).join(":");
 const statusText = {queued:"Chờ gửi", pending:"Chờ duyệt", approved:"Đã duyệt", rejected:"Từ chối", expired:"Hết ngày"};
+const activityText = {unknown:"Chưa có trạng thái", demo_running:"Đang chạy demo", demo_paused:"Demo tạm dừng",
+  active:"Đang sử dụng máy", idle:"Tạm dừng · không thao tác", locked:"Tạm dừng · màn hình khóa",
+  disconnected:"Tạm dừng · phiên không hoạt động", sensor_error:"Tạm dừng · lỗi đọc Windows",
+  unsupported:"Cần Windows 10/11", resuming:"Lấy lại mẫu sau gián đoạn", starting:"Đang lấy mẫu",
+  parent_break:"Phụ huynh tạm dừng tính giờ", awaiting_pair:"Chờ ghép đôi"};
+const localTime = value => new Date(value*1000).toLocaleTimeString("vi-VN", {timeZone:"Asia/Ho_Chi_Minh",hour12:false});
 const statusBadge = status => `<span class="badge ${escapeHtml(status)}">${statusText[status] || escapeHtml(status)}</span>`;
 let csrf = "", toastTimeout;
 function toast(message) {
@@ -29,4 +35,15 @@ async function api(path, method = "GET", body = undefined) {
     throw error;
   }
   return data;
+}
+
+const controlText = {closed:"Đã xác nhận đóng app",queued:"Chờ agent", warning:"Đang nhắc 30 giây", cancel_requested:"Đang gửi yêu cầu hủy", cancelled:"Đã hủy", expired:"Lệnh hết hạn", requested:"Đã gửi Windows · chờ xác nhận", locked:"Đã xác nhận khóa", unconfirmed:"Chưa xác nhận khóa", failed:"Không thực hiện được"};
+const controlBadge = status => `<span class="badge ${status==="locked"?"online":""}">${escapeHtml(controlText[status]||status)}</span>`;
+
+const categoryText = {study:"Học tập",browser:"Trình duyệt",entertainment:"Giải trí",game:"Game",other:"Khác"};
+const dayText = ["T2","T3","T4","T5","T6","T7","CN"];
+const minuteText = n => `${String(Math.floor(n/60)).padStart(2,"0")}:${String(n%60).padStart(2,"0")}`;
+function scheduleText(schedule){
+ if(!schedule?.enabled)return "Chưa giới hạn khung giờ";
+ return (schedule.windows||[]).map(w=>`${w.days.map(d=>dayText[d]).join(", ")} · ${w.start===0&&w.end===1440?"Cả ngày":`${minuteText(w.start)}–${minuteText(w.end)}${w.start>w.end?" (qua đêm)":""}`}`).join("; ");
 }

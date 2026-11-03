@@ -1,0 +1,33 @@
+"""Reconnectable WebSocket wakeup; HTTP heartbeat is the reliable fallback."""
+import asyncio
+import json
+from websockets.asyncio.client import connect
+from websockets.exceptions import WebSocketException
+
+
+async def watch(agent, wake):
+    delay = 1
+    while True:
+        with agent.db.connect() as connection:
+            identity = agent.get(connection, "identity", {})
+        if not identity.get("device_id"):
+            await asyncio.sleep(1)
+            continue
+        uri = agent.server_url.replace("https://", "wss://", 1).replace("http://", "ws://", 1)+"/ws/agent"
+        options = {"ssl": agent.ssl_context} if uri.startswith("wss:") else {}
+        try:
+            async with connect(uri, additional_headers={"Authorization": "Bearer "+identity["token"]},
+                    proxy=None, open_timeout=3, close_timeout=1, max_size=4096,
+                    ping_interval=20, ping_timeout=20, **options) as websocket:
+                agent.transport = "websocket"
+                delay = 1
+                async for raw in websocket:
+                    message = json.loads(raw)
+                    if message.get("type") == "sync":
+                        wake.set()
+        except (OSError, WebSocketException, ValueError, TimeoutError):
+            pass
+        finally:
+            agent.transport = "heartbeat"
+        await asyncio.sleep(delay)
+        delay = min(30, delay*2)

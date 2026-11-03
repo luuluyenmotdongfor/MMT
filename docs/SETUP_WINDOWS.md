@@ -1,132 +1,97 @@
-# Chạy M1 trên Windows bằng PowerShell
+# Cập nhật và chạy trên Windows — 0.6.0
 
-> Phần dưới lưu hướng dẫn M1 đã kiểm chứng. **Bản hiện tại là 0.2.0**:
-> xem [README](../README.md) và [M2_DEMO.md](M2_DEMO.md); chạy `run_demo.cmd`
-> để mở cả server lẫn agent bằng một lệnh, không cần terminal thứ hai.
+Repo của người dùng: C:\Users\Lenovo\Projects\MMT, Git đã có origin.
+Không chạy git init lại. Không cần cài lần lượt0.3/0.4/0.5; ZIP 0.6 chứa toàn bộ source.
 
-## 1. Đưa file vào repo
+## Cập nhật
 
-Repo đã tồn tại ở `C:\Users\Lenovo\Projects\MMT`, nhánh `main`, đã có commit
-`168eac3`. Không chạy `git init` lại.
-
-Nếu nhận file `MMT_baseline_M1.zip`, lưu nó vào Downloads rồi chạy tại repo:
-
-```powershell
-Expand-Archive -LiteralPath "$HOME\Downloads\MMT_baseline_M1.zip" -DestinationPath . -Force
-```
-
-Gói có `server`, `scripts`, `docs`, README mới, master prompt, file phụ thuộc
-và script chạy. Nó không chứa `.git` hoặc `.venv`. README được cập nhật từ
-bản khởi tạo; `.gitignore` đang có được giữ nguyên.
-
-Nếu trình duyệt đổi tên file khi tải (ví dụ thêm `(1)`), sửa tên file trong
-lệnh cho đúng hoặc dùng chức năng giải nén của Windows. File `setup.cmd`
-phải nằm trực tiếp trong thư mục `MMT`, không bị lồng thêm một thư mục cùng tên.
-
-## 2. Cài môi trường
-
-```powershell
-.\setup.cmd
-```
-
-Script tìm Python qua `py` rồi đến `python`, yêu cầu Python >= 3.11, tạo `.venv`
-và cài `requirements-lock.txt`. Khuyến nghị dùng Python 3.12, phiên bản đã kiểm thử
-trên máy build. Lần cài đầu cần Internet. Không cần activate, thay đổi Execution
-Policy hoặc mở PowerShell bằng quyền Administrator.
-
-Máy người dùng hiện dùng Python 3.13.13 và đã PASS 5/5 kiểm tra M1. Không cần đổi
-phiên bản chỉ để chạy lại M1 nếu môi trường này đang hoạt động.
-
-Nếu muốn chọn đúng Python 3.12 khi máy có nhiều phiên bản:
-
-```powershell
-py -3.12 scripts\setup_env.py
-```
-
-## 3. Khởi động
-
-```powershell
-.\run_server.cmd
-```
-
-Khi thấy `Uvicorn running on http://127.0.0.1:8000`, mở trình duyệt tới
-<http://127.0.0.1:8000/health>. JSON sẽ có `status: "ok"`, `service: "mmt-server"`,
-`version: "0.1.0"` và thời gian hiện tại ở UTC.
-
-Mở <http://127.0.0.1:8000/docs>, chọn `GET /health`, `Try it out`, `Execute`
-để thấy mã HTTP 200 và nội dung phản hồi. Swagger UI tải tài nguyên từ CDN;
-nếu mất Internet mà `/docs` trắng, kiểm tra `/health` trực tiếp.
-
-## 4. Kiểm tra bằng một client Python
-
-Giữ terminal server mở. Nhấn **Windows + R**, gõ `powershell`, nhấn Enter để mở
-một cửa sổ nhập lệnh khác. Trong cửa sổ mới:
+1. Ở cửa sổ đang chạy app, Ctrl+C. Nếu hỏi Terminate batch job(Y/N), gõ Y rồi Enter.
+   Chờ dòng PS...> trước khi nhập lệnh khác.
+2. Tải MMT_0.6.0_checkpoint.zip vào Downloads. Dán từng khối sau **một lần**:
 
 ```powershell
 cd C:\Users\Lenovo\Projects\MMT
-.\.venv\Scripts\python.exe scripts\check_server.py
+Expand-Archive -LiteralPath "$HOME\Downloads\MMT_0.6.0_checkpoint.zip" -DestinationPath . -Force
+.\setup.cmd
 ```
 
-Script sử dụng thư viện chuẩn `urllib.request` để gửi yêu cầu HTTP thực tế qua
-loopback. Nó không phải agent giám sát và không chứng minh đã có lập trình
-socket TCP/UDP trực tiếp. Kết quả mong đợi: 5 kiểm tra PASS.
+Nếu tên tải xuống có(1) thì đổi lại đúng tên hoặc sửa đường dẫn trong lệnh.
+setup.cmd phải ở ngay thư mụcMMT, không lồng thêmMMT bên trong.
 
-Dán lệnh một lần và nhấn Enter. Nếu lệnh đã nằm trên dòng nhập thì chỉ nhấn Enter,
-không dán lại nối vào cuối. Không dừng server để lấy lại prompt; dùng cửa sổ thứ hai.
-Khi muốn dừng server, Ctrl+C có thể hiện `Terminate batch job (Y/N)?`: gõ `Y` rồi
-Enter; đợi prompt PowerShell quay lại trước khi nhập lệnh tiếp theo.
+Setup sao lưu 3 database mặc định hiện có vào data/backups/<UTCstamp> qua SQLite
+backup rồi cài dependencies. Đây là backup local, có thể chứa token/thông tin
+riêng; không gửi lên Git hoặc chat. Biến MMT_* trỏ DB tùy chỉnh không thuộc backup
+mặc định. Bản cài trước chưa có database thì không tạo backup thừa.
 
-## 5. Ghi nhận sau khi chạy thành công
+## Lưu mốc GitHub
 
-Cập nhật `docs/PROJECT_STATUS.md` với phiên bản Python, hệ điều hành, kết quả
-kiểm tra và ngày xác nhận. Sau đó review các file thay đổi:
+Sau khi setup hoàn thành thành công:
 
 ```powershell
-git status
-git diff --stat
-```
-
-Khi các file đã đúng, có thể lưu mốc M1:
-
-```powershell
-git add README.md .gitattributes AGENTS.md MASTER_PROMPT.md requirements.txt requirements-lock.txt setup.cmd run_server.cmd server scripts docs
-git commit -m "feat: add M1 HTTP server baseline and handover docs"
+git status --short
+git add .
+git commit -m "feat: complete 0.6 network and family checkpoint with handover"
 git push
 ```
 
-`.venv` nằm trong `.gitignore`, không đưa nó lên GitHub. Không dùng `git push --force`.
+ZIP chứa source/docs/tests; runtime data, môi trường và keys được ignore.
+Nếu tự tạo file riêng khác trong repo, xem git status để tránh commit nhầm.
+Không dùng push --force. Nếu push bị từ chối do remote mới, giữ log để xử lý
+merge theo trạng thái thực, không reset mất thay đổi.
 
-## Lỗi thường gặp
+Assistant đã chuẩn bị gói, chưa push; chỉ log git push thành công mới xác nhận
+GitHub đã cập nhật. README sau push có toàn bộ master prompt có thể sao chép.
+
+## Chạy
+
+```powershell
+.\run_windows.cmd
+```
+
+Một cửa sổ tự chạy server, agent và mở2 tab:
+- Parent: http://127.0.0.1:8000/dashboard
+- Child: http://127.0.0.1:8765
+
+Giữ cửa sổ này mở. Nếu đã ghép 0.3–0.5 thì giữ hồ sơ Windows cũ. Nếu chỉ từng
+ghép demo 0.2, cần tạo mã mới cho **hồ sơ Windows** — dữ liệu demo không biến thành
+thời gian thật. Tài khoản phụ huynh cũ vẫn dùng được.
+
+Chế độ mô phỏng: run_demo.cmd, tính giờ bằng nút, không khóa/đóng app/DNS Windows.
+Chế độ điện thoại/LAN: run_lan.cmd; xem NETWORK_DNS.md về CA/firewall. LAN không
+bắt buộc để mở và dùng sản phẩm trên một máy.
+
+Không cần activate .venv, sửa ExecutionPolicy hoặc chạy quyềnadmin để demo mặc
+định. Python yêu cầu3.11+, build kiểm tra 3.12.14; người dùng đang có3.13.13.
+Khóa/đóng app/Tk và cài dependencies mới trên Windows vẫn cần bằng chứng native;
+không bắt người dùng chạy thủ công lại để bàn giao.
+
+## Khi có lỗi
 
 | Dấu hiệu | Cách xử lý |
 |---|---|
-| Python was not found | Cài Python 3.12 từ python.org, mở lại PowerShell rồi chạy setup |
-| Python quá cũ | Dùng `py -3.12 scripts\setup_env.py`; nếu `.venv` cũ tồn tại, hỏi trước khi thay nó |
-| Cài thư viện thất bại | Giữ toàn bộ lỗi pip; kiểm tra Internet và gửi lỗi để chẩn đoán |
-| Không tìm thấy `setup.cmd` | Kiểm tra đang ở `MMT` và giải nén không bị lồng thư mục |
-| No module named fastapi/uvicorn | Chạy lại setup; dùng Python trong `.venv` |
-| Cổng 8000 đã được dùng | Dừng bản server cũ bằng Ctrl+C; không dừng bừa tiến trình không xác định |
-| Không mở được `/health` | Kiểm tra terminal server còn chạy; đúng địa chỉ `http`, không phải `https` |
-| PASS `/health` nhưng `/docs` trắng | Kiểm tra kết nối CDN; dùng `/openapi.json` hoặc client kiểm tra |
-| LF/CRLF warning | Cảnh báo xuống dòng, không phải lỗi; `.gitattributes` quy định cách lưu file |
+| No module named… | Chạy setup.cmd; không dùng Python ngoài .venv để khởi động |
+| Port8000/8765 đang dùng | Dừng launcher cũ, không tắt process lạ tùy tiện |
+| Proxy DNS không mở | Xem lỗi/cổng trên UI; chọn cổng khác cho demo query |
+| Certificate verify failed | Dùng đúng CA và IP/SAN, kiểm tra ngày máy; không tắtverify |
+| HTTP 403 khi tạo account ởLAN | Tạo trên127.0.0.1 của máy server trước |
+| Không có app trong danh sách | Mở và thao tác app foreground; chỉ Windows mode đo app |
+| Không đóng browser/editor | Các công cụ này được bảo vệ ở bản lab |
+| Không thấy popup hoặc lock | Xem control_status; mất cửa sổACK thì không thực thi |
+| Bấm blockweb nhưng vẫn vàođược | Chưaroute DNS/cóDoH/VPN/cache; đọc NETWORK_DNS |
+| Quên mật khẩu | Chưa có UI reset; giữDB, không xóa dữ liệu để chữa vội |
 
-Đổi cổng nếu thật sự cần:
+Có thể sao lưu chủ động: `.\.venv\Scripts\python.exe scripts\backup_data.py`.
+Muốn khôi phụcdatabase: dừngserver/agent, giữ bộ hiện tại cùngfileWAL/SHM ở một
+thư mục riêng, phục hồi đúng bộbackup vào data rồi chạy lại. Không dùngDB backup
+chia sẻ công khai và không phục hồi file khi ứng dụng đang ghi.
+
+## Kiểm tra tự động cho người phát triển
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn server.main:app --host 127.0.0.1 --port 8001
-.\.venv\Scripts\python.exe scripts\check_server.py --url http://127.0.0.1:8001
+.\.venv\Scripts\python.exe scripts\verify.py
 ```
 
-Lệnh kiểm tra vẫn cần chạy ở terminal thứ hai. Dừng server bằng Ctrl+C.
-
-## Kiến thức cần hiểu ở M1
-
-- Uvicorn mở dịch vụ HTTP trên địa chỉ IP và cổng đã chọn.
-- FastAPI ánh xạ một HTTP request tới hàm xử lý dựa trên method và path.
-- `GET /health` là yêu cầu lấy trạng thái; phản hồi là JSON cùng mã HTTP 200.
-- `127.0.0.1` là loopback của chính máy đang dùng. Điện thoại mở địa chỉ này
-  sẽ trỏ vào điện thoại, không phải laptop của cậu.
-- Cổng 8000 phân biệt dịch vụ này với các dịch vụ khác trên cùng máy.
-- `--reload` chỉ phục vụ phát triển, giúp tải lại ứng dụng khi code thay đổi.
-- `.venv` tách thư viện dự án; Git lưu code và danh sách phụ thuộc, không lưu
-  toàn bộ môi trường có thể cài lại.
+Script tự mở dịch vụ ởcổng tạm, database tạm và tự dọn; không cần2cửa sổserver.
+Native input/lock/close dùngfixture; không khóa máy thật. Nếu có Node thì chạy
+thêmDOM stub; không càiNode để dùngsản phẩm. Người dùng không cần gửi lại kiểm tra
+này để assistant tiếp tục; nó dành cho lần sửa tiếp theo hoặc nhóm tự tìm hiểu.

@@ -15,35 +15,73 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from agent.core import Agent, AgentError
 from mmt_common import ROOT
 from server.security import same_origin
+from mmt_family import RequestDetails
+from mmt_retention import cleanup, loop as retention_loop
 
 
 async def counter_loop(agent):
     while True:
         await asyncio.sleep(1)
         await asyncio.to_thread(agent.tick)
+        if agent.enforcer:
+            await asyncio.to_thread(agent.enforcer.step)
 
 
-async def sync_loop(agent):
+async def sync_loop(agent, wake):
     while True:
+        wake.clear()
         await asyncio.to_thread(agent.sync)
-        await asyncio.sleep(5)
+        try:
+            await asyncio.wait_for(wake.wait(), timeout=5)
+        except asyncio.TimeoutError:
+            pass
 
 
 @asynccontextmanager
 async def lifespan(app):
     url = os.getenv("MMT_SERVER_URL", "http://127.0.0.1:8000").rstrip("/")
     parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https") or parsed.hostname not in ("127.0.0.1", "localhost") or parsed.username or parsed.path:
-        raise ValueError("M2 accepts a loopback HTTP(S) server URL only, for example http://127.0.0.1:8000")
-    app.state.agent = Agent(os.getenv("MMT_AGENT_DB", ROOT / "data/agent.sqlite3"), url)
+    if (parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.path
+            or parsed.query or parsed.fragment or
+            (parsed.scheme == "http" and parsed.hostname not in ("127.0.0.1", "localhost"))):
+        raise ValueError("Use HTTPS for a remote server; HTTP is limited to loopback.")
+    mode = os.getenv("MMT_ACTIVITY_MODE", "demo")
+    database_name = "agent-windows.sqlite3" if mode == "windows" else "agent.sqlite3"
+    app.state.agent = Agent(os.getenv("MMT_AGENT_DB", ROOT / "data" / database_name), url,
+                           mode=mode, idle_seconds=int(os.getenv("MMT_IDLE_SECONDS", "60")))
+    if mode == "windows":
+        from agent.apps import AppTracker
+        from agent.windows_apps import WindowsApplications
+        from agent.enforcement import Enforcer
+        from agent.notice import DesktopNotice
+        from agent.windows_control import lock_workstation
+        from agent.dns_proxy import DNSProxy
+        notice = DesktopNotice()
+        app.state.agent.apps = AppTracker(app.state.agent, WindowsApplications())
+        app.state.agent.enforcer = Enforcer(app.state.agent, notice, lock_workstation)
+        notice.start()
+        port = int(os.getenv("MMT_DNS_PORT", "5353"))
+        if port:
+            app.state.agent.dns = DNSProxy(app.state.agent.web_policy, port=port,
+                upstream=(os.getenv("MMT_DNS_UPSTREAM", "1.1.1.1"), 53))
+            app.state.agent.dns.start()
     app.state.csrf = secrets.token_urlsafe(24)
-    tasks = [asyncio.create_task(counter_loop(app.state.agent)), asyncio.create_task(sync_loop(app.state.agent))]
+    cleanup(app.state.agent.db, "agent")
+    from agent.push import watch
+    wake = asyncio.Event()
+    tasks = [asyncio.create_task(counter_loop(app.state.agent)), asyncio.create_task(sync_loop(app.state.agent, wake)),
+             asyncio.create_task(watch(app.state.agent, wake)),
+             asyncio.create_task(retention_loop(app.state.agent.db, "agent"))]
     try:
         yield
     finally:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if app.state.agent.enforcer:
+            app.state.agent.enforcer.notice.close()
+        if app.state.agent.dns:
+            await asyncio.to_thread(app.state.agent.dns.close)
 
 
 app = FastAPI(title="MMT - Child Agent", lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -74,10 +112,12 @@ class Timer(BaseModel):
     active: bool = Field(strict=True)
 
 
-class ExtraTime(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
-    minutes: int = Field(ge=1, le=120, strict=True)
-    reason: str = Field(min_length=3, max_length=300)
+class ExtraTime(RequestDetails):
+    pass
+
+
+class Acknowledgement(BaseModel):
+    acknowledged: bool = Field(strict=True)
 
 
 @app.exception_handler(AgentError)
@@ -110,4 +150,19 @@ def timer(body: Timer, request: Request):
 
 @app.post("/api/requests", dependencies=[Depends(protected)])
 def request_time(body: ExtraTime, request: Request):
-    return {"id": request.app.state.agent.add_request(body.minutes, body.reason)}
+    return {"id": request.app.state.agent.add_request(body.minutes, body.reason, body.kind, body.app_id)}
+
+
+@app.post("/api/transparency", dependencies=[Depends(protected)])
+def acknowledge(body: Acknowledgement, request: Request):
+    request.app.state.agent.acknowledge(body.acknowledged)
+    return {"ok": True}
+
+
+@app.post("/api/control/defer", dependencies=[Depends(protected)])
+def defer_lock(request: Request):
+    controller = request.app.state.agent.enforcer
+    if not controller:
+        raise HTTPException(409, "Chỉ agent Windows có tính năng khóa màn hình.")
+    controller.defer()
+    return {"ok": True, "seconds": 600}

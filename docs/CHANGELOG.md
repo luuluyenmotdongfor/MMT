@@ -1,4 +1,55 @@
+# Changelog — hiện tại 0.6.0
+
+## 0.6.0 — 03/11/2026
+
+- Thêm DNS proxy UDP/TCP và quản lý tên miền/danh mục, SafeSearch/YouTube.
+- Thêm HTTPS LAN/certificate lab, authenticated WebSocket, reconnect và fallback.
+- Thêm quota nhóm, hồ sơ/mẫu tuổi, xin mở ứng dụng và grant có deadline.
+- Thêm pause15phút, bỏ quota hôm nay, resume với UUID chống lặp.
+- Thêm báo cáo tuần của con, xác nhận đọc giải thích có thể thay đổi.
+- Thêm audit phân trang/lọc, cleanup30ngày, SQLite backup trước setup.
+- Migration cộng thêm cột/bảng, giữ tài khoản/pairing; không trộn Windows/demo.
+- Thêm verify.py, network/family tests; tổng100 unit và 37 nhóm HTTP/network PASS.
+- Viết lại master prompt và nhúng đầy đủ trong README, cập nhật tài liệu bàn giao.
+- Chưa Service/tray/Authenticode; chưa kiểm chứng native Windows0.4+ hoặc phone.
+
+## Lịch sử trước 0.6
+
 # Nhật ký thay đổi
+
+## 0.5.0 — 2026-11-03
+
+- Foreground executable tracker dùng psutil 7.2.2 + Win32, hash SHA-256/cache,
+  lưu usage từng app và báo cáo 7 ngày theo app/nhóm.
+- Lịch tuần UTC+7 (có qua đêm), lịch dùng máy, quota/lịch/chặn từng app.
+- Sau cảnh báo 30 giây có thể kết thúc process đã quan sát; kiểm tra identity,
+  PID reuse, user/session, critical process; giữ app hệ thống/công cụ làm bài.
+- Policy cache offline, retry MAX, dữ liệu cô lập theo thiết bị; migration giữ
+  account/pairing, app và lịch mới mặc định tắt. Giao diện phụ huynh/con cập nhật.
+- 72 unit tests; HTTP M2/0.3/0.4/0.5: 11/3/6/6 nhóm PASS trên Linux, Windows
+  input/actions giả lập. JavaScript/DOM-stub checks PASS, không phải browser QA.
+- Native Windows/Tk chưa được kiểm chứng. Không chờ người dùng check thủ công
+  theo yêu cầu mới; master prompt giữ nguyên đến cuối buổi.
+
+## 0.4.0 — 2026-11-03
+
+- Lệnh khóa Windows có cảnh báo desktop 30 giây, trang Điều khiển, hủy lệnh.
+- Quota locking opt-in (mặc định tắt), hoãn local và cooldown 10 phút.
+- Kết quả requested/locked/unconfirmed riêng biệt; UUID, TTL, ACK bền vững,
+  không gọi lại native action sau crash; audit điều khiển trong SQLite.
+- Giữ dữ liệu 0.2/0.3 qua migration; không đổi master prompt theo yêu cầu.
+- 49 unit tests, 11 nhóm M2, 3 nhóm 0.3 và 6 nhóm 0.4 trên Linux. Popup và khóa
+  Windows thật chưa xác nhận. 0.3 được người dùng báo chạy được.
+
+## 0.3.0 — đo hoạt động Windows, 03/11/2026
+
+- Bổ sung sampler Win32 (idle/lock/session), bộ đếm tự động, loại khoảng sleep/gap.
+- Ghi nhận usage cả khi vượt quota; chưa khóa/chặn hệ điều hành.
+- Hồ sơ Windows riêng, migration giữ dữ liệu cũ và báo cáo riêng Windows/demo.
+- Giao diện trạng thái/lịch sử, launcher Windows và công cụ chẩn đoán chỉ đọc.
+- 27 unit tests, 11 nhóm hồi quy M2 và 3 nhóm HTTP 0.3 PASS trên Linux; các
+  đầu vào Windows được giả lập. Chờ kiểm chứng Windows/API/UI thực ở máy người dùng.
+- Đã xác nhận remote 0.2 tại `0de717d`. Master prompt để cuối buổi, không sửa.
 
 ## 0.2.0 — demo kết nối, 03/11/2026
 

@@ -1,0 +1,63 @@
+"""WebSocket invalidation channel; durable state remains in SQLite/HTTP."""
+import asyncio
+from starlette.websockets import WebSocketDisconnect
+
+
+class PushHub:
+    def __init__(self):
+        self.loop = asyncio.get_running_loop()
+        self.events = {}
+
+    def subscribe(self, device_id):
+        group = self.events.setdefault(device_id, set())
+        if len(group) >= 2:
+            return None
+        event = asyncio.Event()
+        group.add(event)
+        return event
+
+    def remove(self, device_id, event):
+        group = self.events.get(device_id, set())
+        group.discard(event)
+        if not group:
+            self.events.pop(device_id, None)
+
+    def notify(self):
+        for group in list(self.events.values()):
+            for event in list(group):
+                event.set()
+
+
+async def serve(websocket, device_id, hub):
+    event = hub.subscribe(device_id)
+    if event is None:
+        await websocket.close(code=1008)
+        return
+    try:
+        await websocket.accept()
+        await websocket.send_json({"type": "sync"})
+        while True:
+            received = asyncio.create_task(websocket.receive())
+            changed = asyncio.create_task(event.wait())
+            try:
+                done, _ = await asyncio.wait([received, changed], timeout=20, return_when=asyncio.FIRST_COMPLETED)
+                if received in done:
+                    message = received.result()
+                    if message["type"] == "websocket.disconnect":
+                        return
+                    if len(message.get("text") or message.get("bytes") or b"") > 128:
+                        await websocket.close(code=1009)
+                        return
+                if changed in done:
+                    event.clear()
+                    await websocket.send_json({"type": "sync"})
+                elif not done:
+                    await websocket.send_json({"type": "keepalive"})
+            finally:
+                for task in (received, changed):
+                    if not task.done(): task.cancel()
+                await asyncio.gather(received, changed, return_exceptions=True)
+    except (OSError, RuntimeError, WebSocketDisconnect):
+        pass
+    finally:
+        hub.remove(device_id, event)

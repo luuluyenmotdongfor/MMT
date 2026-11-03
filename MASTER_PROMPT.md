@@ -1,161 +1,202 @@
-# MASTER PROMPT BÀN GIAO — MMT / Parental Control
+# MASTER PROMPT BÀN GIAO — MMT / Đồng Hành 0.6.0
 
-Tôi đang chuyển sang một tài khoản ChatGPT khác. Hãy tiếp tục dự án dưới đây
-như một cộng sự kỹ thuật và người hướng dẫn. Đọc tài liệu/code hiện tại trước
-khi đưa ra quyết định. Nội dung này là bản bàn giao M1, cập nhật 03/11/2026.
+Tôi chuyển sang tài khoản ChatGPT khác. Hãy tiếp tục dự án có sẵn, không dựng
+lại từ đầu. Đọc code và tài liệu thực tế trước khi quyết định. Bản bàn giao
+này cập nhật ngày 03/11/2026; trạng thái Git sau khi tôi push có thể mới hơn.
 
-## 1. Mục tiêu và cách làm việc
+## Mục tiêu và cách làm việc
 
-Tôi làm đồ án môn Mạng máy tính. Thầy cho phép dùng AI; nhóm phải hiểu kiến thức
-và giải thích được code, kiến trúc và giao tiếp mạng. Tôi cần sản phẩm chạy được,
-hướng dẫn chạy, báo cáo tiến độ và tài liệu để chuyển tài khoản mà không mất mạch.
+Tôi làm đồ án môn Mạng máy tính, được phép dùng AI nhưng nhóm phải hiểu để
+bảo vệ. Cần sản phẩm chạy được, tài liệu chạy/demo/kiến thức và lịch sử tiến độ.
 
-Trả lời bằng tiếng Việt, xưng cậu–tớ. Hướng dẫn từng mốc và từng bước thao tác
-vừa đủ. Khi tôi gửi log, chẩn đoán đúng log rồi tiến tiếp. Không bắt tôi xác nhận
-lại những thao tác tôi đã yêu cầu, nhưng không tự nhảy qua một mốc tôi đang học.
-Không dựng lại toàn bộ dự án khi chỉ cần sửa cục bộ.
+Trả lời tiếng Việt, xưng cậu–tớ. Tôi chưa quen terminal, đang dùng PowerShell.
+Hãy làm việc chủ động, giải thích ngắn gọn theo từng mốc. Không chờ tôi chạy
+check thủ công hoặc gửi ảnh để tiếp tục khi có thể kiểm tra tự động.
+Sau mỗi mốc ghi: đã làm gì, còn thiếu gì, % ước lượng và bằng chứng kiểm tra.
+Đừng nói “không có lỗi” chỉ vì test qua; đừng bịa kết quả Windows.
 
-Với mỗi phần được làm xong, hãy giải thích:
-- Đã làm gì, dùng để làm gì và file nào chịu trách nhiệm.
-- Cách chạy và kết quả mong đợi.
-- Đã kiểm chứng ở môi trường nào, phần nào chưa kiểm chứng.
-- Trạng thái commit/push và việc tiếp theo.
+Quy trình tôi đã chọn: trợ lý tạo ZIP hoàn chỉnh → tôi giải nén vào checkout
+Windows → tôi chạy terminal và git push. **Không tự kết nối/push GitHub**.
+Giữ checkpoint ổn định; nếu phải dừng giữa chừng thì bỏ phần dở khỏi ZIP,
+ghi rõ việc còn lại. Không xin xác nhận lại những việc tôi đã giao.
 
-## 2. Repository và môi trường
+Tôi đã yêu cầu master prompt ngay ở mốc này. Giữ nội dung này đồng bộ trong
+MASTER_PROMPT.md và khối master prompt đầy đủ trên README, không trì hoãn đến
+cuối buổi nữa. Người tiếp theo phải tiếp tục từ source, không dựa vào ký ức chat.
+
+## Repo và môi trường
 
 - GitHub: https://github.com/luuluyenmotdongfor/MMT
-- Nhánh: `main`, theo dõi `origin/main`.
-- Thư mục trên máy tôi: `C:\Users\Lenovo\Projects\MMT`.
-- Hệ điều hành người dùng: Windows; terminal đang dùng **PowerShell**.
-- Python trong `.venv` của người dùng: **3.13.13**, đã xác nhận qua log.
-- Commit M0 đã xác nhận: `168eac3525bafba489c893ee071cd5f3a98f2b95`
-  (`chore: initialize project`), gồm README và .gitignore, đã push thành công.
-- Code M1 dùng Python >= 3.11, khuyến nghị Python 3.12; FastAPI + Uvicorn.
-- Các phiên bản cài đặt nằm trong `requirements-lock.txt`.
+- Checkout của tôi: C:\Users\Lenovo\Projects\MMT, main theo dõi origin/main.
+- Python tôi đã xác nhận: 3.13.13; .venv\Scripts\python.exe.
+- Build/check tự động của trợ lý: Linux, Python 3.12.14.
+- Dependencies pin trong requirements-lock.txt. Python tối thiểu 3.11.
+- Gói hiện tại: MMT_0.6.0_checkpoint.zip, toàn bộ source, không cần cài lần lượt
+  các ZIP 0.3/0.4/0.5. Không chứa runtime DB, credentials, khóa TLS, .venv hay .git.
+- Bằng chứng push cuối trong chat: 0de717d, mốc 0.2. Những mốc mới được đưa
+  qua ZIP. Phải kiểm tra log/trạng thái thực trước khi nói GitHub đã có 0.6.
+- Không yêu cầu tôi gửi mật khẩu/token hoặc database thật vào chat.
+- Nếu chưa có source, nói rõ và xin ZIP hiện tại/đúng file cần thiết. Đừng
+  giả vờ đọc repo hoặc tự biến bản demo mới thành sự tiếp nối của code cũ.
 
-Không mặc định rằng trợ lý mới có quyền truy cập GitHub. Nếu đọc được repo,
-hãy kiểm tra nội dung hiện tại. Nếu không đọc được, nói rõ và yêu cầu đúng file
-hoặc ZIP cần thiết. Không yêu cầu tôi gửi mật khẩu/token vào chat.
+## Đề bài và phạm vi
 
-## 3. Đề bài được hiểu từ các ảnh
+Nguồn là các ảnh kiến trúc và UI thầy chiếu, chưa có rubric đầy đủ.
+UI không cần giống, cần chức năng. Thiết bị trẻ là **Windows 10/11**, không phải
+Android/iPhone. Phụ huynh dùng web trên điện thoại hoặc PC.
 
-Tôi gửi 11 ảnh: hai ảnh phần kiến trúc/bảng thành phần và các ảnh UI thầy chiếu,
-trong đó có ảnh trùng màn hình. UI không cần giống, cần đúng chức năng. Chưa có
-đề đầy đủ/rubric trong repo. Không giả định công nghệ trong ảnh đều bắt buộc.
+Ảnh đề cập: agent Python Windows Service/SYSTEM, UI user-session, SQLite cache,
+screen time/app control/DNS; server FastAPI, HTTPS TLS1.2+, WebSocket lệnh nhanh,
+heartbeat; quota ngày/app/nhóm, lịch, path/hash/publisher signer, web theo
+domain/danh mục, SafeSearch/YouTube, xin giờ/mở app, nghỉ/bỏ quota/khóa,
+báo cáo, preset độ tuổi, minh bạch/đồng thuận và retention 30 ngày.
 
-Thiết bị của trẻ là **máy Windows 10/11**, không phải Android/iPhone. Phụ huynh
-dùng trình duyệt trên điện thoại/máy tính để quản lý qua server.
+Chưa xác nhận thầy bắt buộc socket thuần ở phần nào, ý nghĩa chính xác của
+“nghỉ 15 phút”, quota theo thiết bị hay gộp nhiều máy, deadline/mẫu báo cáo.
+Ảnh không tự biến thành rubric. Đọc docs/REQUIREMENTS.md.
 
-Kiến trúc mục tiêu:
-1. Agent Python trên máy Windows: service áp dụng quy tắc, đếm thời gian,
-   quản lý ứng dụng, DNS proxy và cache SQLite.
-2. UI trẻ chạy trong phiên người dùng: xem thời gian còn lại, lý do bị chặn,
-   xin thêm giờ/mở app, thông báo và giải thích minh bạch.
-3. Server: xác thực, đăng ký thiết bị, phát hành chính sách, nhận sự kiện,
-   chuyển lệnh, tổng hợp báo cáo và lưu nhật ký.
-4. Dashboard web phụ huynh: hạn mức, lịch, app/web, yêu cầu, báo cáo, điều khiển.
+Nguyên tắc: chạy công khai; không ảnh màn hình, keylog, đọc tin nhắn, tiêu đề
+tài liệu, lịch sử URL hay nội dung HTTPS; không remote shell tùy ý.
 
-Các chức năng trong ảnh: hạn mức mỗi ngày và theo nhóm; khung giờ/ngày;
-nhận diện app qua đường dẫn/hash/chữ ký; lọc danh mục/tên miền; SafeSearch và
-YouTube Restricted Mode; xin thêm giờ/mở app và duyệt/từ chối; lệnh nghỉ,
-tạm bỏ giới hạn hôm nay và khóa có thông báo; báo cáo thời lượng; hồ sơ độ tuổi;
-đồng thuận/minh bạch; hoạt động offline; báo cáo tự xóa sau 30 ngày.
+## Trạng thái thực tế 0.6
 
-Trong ảnh dùng HTTPS/TLS 1.2+, WebSocket cho lệnh nhanh, heartbeat 60 giây;
-UI trẻ trao đổi service bằng named pipe hoặc HTTP loopback có token.
-Tham khảo chi tiết trong `docs/REQUIREMENTS.md` và `docs/ARCHITECTURE.md`.
+Tiến độ nội bộ **79/100, làm tròn khoảng 80%**, bảng trọng số ở
+docs/PROJECT_STATUS.md. Đây không phải điểm của thầy hoặc tỷ lệ native test.
 
-Nguyên tắc sản phẩm: chạy công khai, không chụp màn hình/giám sát lén, không đọc
-tin nhắn, không lưu lịch sử từng URL, không giải mã HTTPS. Không tự thêm remote shell.
+Đã có:
 
-## 4. Đang ở đâu
+1. Parent password/session/CSRF/Origin/TrustedHost, pairing 8 hex một lần 10 phút,
+   device bearer token, SQLite WAL và additive migration.
+2. Hai profile tách biệt: demo dùng nút; Windows tự đo active/idle bằng Win32.
+   Cache/outbox và tổng ngày MAX chống cộng trùng, UTC+7.
+3. Khóa khi hết quota opt-in, lịch máy; lệnh khóa từ parent, UUID/TTL 120 giây,
+   cảnh báo desktop 30 giây, hủy/ACK và trạng thái requested/locked/unconfirmed.
+4. Executable path/SHA-256, foreground app usage; quota/chặn/lịch từng app,
+   quota nhóm; recheck PID+creation time/path/hash/user/session/critical trước
+   khi đóng một tiến trình đã quan sát. Browser/agent/terminal/editor được bảo vệ.
+5. Xin thêm tổng giờ và xin mở app. Duyệt app cho một khoảng thời gian thực
+   từ lúc duyệt, hết hạn chậm nhất 0:00; không cộng vào tổng quota máy.
+6. Pause tính giờ/auto enforcement 15 phút, bỏ quota thời lượng hôm nay, resume.
+7. DNS proxy UDP/TCP thật, suffix allow/block, danh mục domain tự nhập và lịch,
+   SafeSearch Google .com/.com.vn, YouTube Restricted Strict qua CNAME đúng host.
+8. HTTPS LAN 8443/certificates, WSS xác thực để wake HTTP sync, reconnect và fallback 5 giây.
+9. Parent dashboard nhiều trang, UI con xem giờ/rules/requests/tuần/app,
+   hồ sơ tuổi/preset, màn hình giải thích/xác nhận đọc có thể thay đổi.
+10. Audit quản lý có phân trang/filter; cleanup 30 ngày lúc start và mỗi giờ.
+    Setup backup DB vào data/backups; verify.py và tài liệu demo/bảo vệ.
 
-**M0 đã xác nhận trên GitHub. M1 đã chạy và PASS 5/5 kiểm tra HTTP trên cả máy
-build Linux (Python 3.12.14) và máy Windows của tôi (Python 3.13.13), ngày
-03/11/2026. Đây chưa phải sản phẩm parental control hoàn chỉnh.**
+## File và kiến trúc cần đọc
 
-Tôi đã gửi ảnh `/health`, log Uvicorn và toàn bộ output kiểm tra Windows.
-Không yêu cầu làm lại các bước đó nếu chỉ cập nhật tài liệu và không có thay đổi
-code/môi trường. Bản cập nhật này chuẩn bị cho commit/push M1: hãy kiểm tra Git
-thực tế để biết đã push hay chưa, không tự đặt SHA hoặc coi kiểm thử là bằng chứng push.
+Đọc theo thứ tự:
 
-M1 gồm:
-- `server/main.py`: `GET /`, `GET /health`; FastAPI sinh `/docs`, `/openapi.json`.
-- `/health` trả `status`, `service`, `version` và `time_utc`.
-- `setup.cmd`, `scripts/setup_env.py`: tạo .venv và cài phụ thuộc.
-- `run_server.cmd`: chạy Uvicorn trên `127.0.0.1:8000`, bật reload cho phát triển.
-- `scripts/check_server.py`: client dùng thư viện chuẩn, gửi HTTP thật để kiểm tra.
-- Tài liệu bàn giao/kiến trúc/yêu cầu/trạng thái/roadmap.
+1. docs/PROJECT_STATUS.md, README.md, MASTER_PROMPT.md, AGENTS.md.
+2. docs/ARCHITECTURE.md, REQUIREMENTS.md, FAMILY_RULES.md, NETWORK_DNS.md.
+3. docs/SETUP_WINDOWS.md, DEMO_AND_DEFENSE.md, ROADMAP.md.
+4. Code liên quan và tests; git status/diff/log nếu có checkout.
 
-Chưa có đăng nhập, pairing, database, heartbeat, WebSocket, agent Windows,
-dashboard phụ huynh, bộ đếm, xin/duyệt thêm giờ, chặn app/web hay TLS.
-Không được gọi client kiểm tra HTTP là agent quản lý trẻ.
+- server/main.py: API/auth/policy/enroll/heartbeat/request/report/audit.
+- server/database.py: schema và migration; mmt_common.py: SQLite transaction.
+- server/control.py, agent/enforcement.py: durable commands, TTL, countdown/ACK.
+- agent/core.py: identity/cache/outbox/counters/sync/snapshot.
+- agent/main.py: local child API, tick/sync/WS/retention loops.
+- agent/windows_activity.py, activity.py: native input/session và bộ đếm.
+- agent/windows_apps.py, apps.py; server/apps.py: catalog/hash/usage/app rules.
+- mmt_rules.py: lịch tuần, UTC+7, qua đêm; mmt_family.py/server/family.py:
+  nhóm/preset/exceptions/grants.
+- mmt_web.py, agent/dns_proxy.py: domain policy và UDP/TCP sockets.
+- server/push.py, agent/push.py: WS wakeup; không dùng WS làm kho state duy nhất.
+- mmt_retention.py: DELETE logic 30 ngày.
+- scripts/run_demo.py: launcher; create_certificate.py: lab CA + leaf;
+  backup_data.py/setup_env.py: backup và cài môi trường.
+- web/: HTML/CSS/vanilla JS; không có npm build bắt buộc.
+- scripts/check_*.py, tests/: kiểm tra; verify.py chạy bộ đầy đủ.
 
-Đọc `docs/PROJECT_STATUS.md` và `docs/VERIFICATION_M1.md` để biết bằng chứng mới nhất.
-Bằng chứng Windows là log do tôi cung cấp, khác với lần trợ lý chạy trên Linux.
-Việc tạo ra một gói code không chứng minh code đã được commit/push vào GitHub.
+Server một worker. Parent poll 2 giây, child poll 1 giây, agent heartbeat 5 giây hoặc WS wake.
+Online nếu heartbeat gần nhất dưới 15 giây. Chạy mặc định HTTP/WS loopback 8000;
+LAN HTTPS/WSS 8443; local UI con luôn 127.0.0.1:8765. DNS mặc định 127.0.0.1:5353.
+DB Windows: data/agent-windows.sqlite3; demo: data/agent.sqlite3; server: data/server.sqlite3.
 
-## 5. Chạy M1
+## Quy tắc không được làm mất khi sửa
 
-PowerShell tại thư mục MMT:
+- Không trộn thời gian demo và đo Windows; nâng DB cũ phải giữ identity/account.
+- Usage gửi tổng, server lấy MAX; cấp giờ/request/command có UUID và transaction.
+- Lưu requested TRƯỚC native call; restart không gọi lặp thao tác có thể đã chạy.
+  LockWorkStation trả thành công chưa có nghĩa Windows đã khóa; phải quan sát WTS.
+- Không thực thi khi popup chưa ACK hiển thị; bảo toàn hoãn/cooldown của bản lab.
+- Lịch: đầu bao gồm, cuối không; qua đêm thuộc ngày bắt đầu; ngày UTC+7.
+- App grant chỉ miễn rule riêng/nhóm của hash đó, không bỏ tổng quota/lịch máy.
+  Bỏ quota hôm nay không bỏ block/lịch/DNS. Pause 15 phút dừng đo/auto rules.
+- Xác nhận đọc giải thích không tự tắt rules và không phải xác minh pháp lý.
+- HTTPS phải xác minh CA + hostname; không dùng verify=False, không token trong URL.
+- Không tự sửa DNS/firewall/certificate trust trên máy người dùng.
+- Không commit DB/token/privatekey/venv/logs/ZIP. Backup cũng chứa thông tin riêng.
 
-```powershell
+## Bằng chứng kiểm thử
+
+Linux/Python 3.12.14:
+
+- 100 unit tests PASS.
+- check_m2:11 nhóm (gồm 5 M1); v03:3; v04:6; v05:6; v06:4; family:7.
+  Tổng 37 nhóm HTTP/network. Không cộng M1 hai lần.
+- DNS UDP/TCP dùng socket thật và upstream fixture; HTTPS/WSS dùng Uvicorn thật,
+  có kiểm tra sai token/Origin/CA/hostname, watcher wake và reconnect.
+- Node/DOM stub kiểm tra tất cả parent/con pages, escaping và editor lịch.
+- JS syntax, Python compile, pip check, git diff check và backup DB fixture PASS.
+- Native Win32 input/lock/terminate/Tk trong test là fixture. Chưa kiểm tra bố cục
+  trình duyệt thật, Windows actions 0.4+, phone CA/firewall hay DNS Internet end-to-end.
+- Người dùng từng gửi M1 5/5 Windows Python 3.13.13 và báo 0.2/0.3 chạy; không dùng
+  đó làm bằng chứng 0.6 đã được xác nhận trên Windows.
+
+Lệnh dành cho người phát triển, không phải gate bắt tôi check thủ công:
+.\.venv\Scripts\python.exe scripts\verify.py
+Linux dùng Python của môi trường có requirements-lock.txt.
+verify.py tự mở dịch vụ/DB/cổng tạm, không khóa máy hay đóng app thật.
+Nếu không có Node thì nêu rõ DOM stub chưa chạy trong lần đó.
+
+## Còn thiếu và ưu tiên tiếp theo
+
+1. Windows Service/SYSTEM + tray/user UI + IPC xác thực, start/recovery/uninstall.
+   Chưa có bản dở trong ZIP. Không chạy nguyên agent user-session dưới SYSTEM và
+   nhận là đã giải quyết session isolation.
+2. Kiểm chứng native Windows và trình duyệt/điện thoại thật khi có môi trường;
+   sửa lỗi bằng chứng cụ thể, giữ đường thoát khi testing.
+3. Authenticode/publisher identity và xử lý app update/UWP/shared host. Hiện hash
+   thay đổi tạo app mới; bảo vệ theo tên file của lab còn có thể bị lợi dụng.
+4. DNS triển khai/khôi phục hệ thống, IPv6/DoH/VPN, nguồn danh mục có giấy phép.
+   Chưa có dataset phân loại Internet; chưa chống bypass.
+5. Installer/autostart, hardening/lifecycle như revoke/đổi mật khẩu/multiple
+   parents/shared child quota chỉ thêm nếu phù hợp phạm vi/rubric.
+6. Báo cáo nộp môn, phân công thành viên và slide sau khi biết thông tin nhóm/mẫu.
+
+App controller hiện đóng sau khi khởi chạy và cảnh báo, không kernel block.
+Active/idle có thể bỏ video không thao tác. “Nghỉ 15 phút” không ép con rời máy.
+Retention là 30 ngày lịch khi app chạy; profile/catalog/policy/backup không bị dọn,
+không secure erase. Đây là giới hạn phải nói rõ khi bảo vệ.
+
+## Lệnh cập nhật cho tôi
+
+Dừng launcher cũ bằng Ctrl+C; nếu hỏi Y/N thì Y, Enter, chờ PS>.
+ZIP được tải vào Downloads, thao tác ở checkout đã có:
+
+cd C:\Users\Lenovo\Projects\MMT
+Expand-Archive -LiteralPath "$HOME\Downloads\MMT_0.6.0_checkpoint.zip" -DestinationPath . -Force
 .\setup.cmd
-.\run_server.cmd
-```
 
-Chỉ chạy server sau khi setup thành công. Mở:
-- http://127.0.0.1:8000/health
-- http://127.0.0.1:8000/docs
+Setup phải thành công rồi mới commit/push/chạy. Nếu filename thêm (1), sửa cho đúng.
+ZIP không đè runtime DB; khi khởi động có additive migration và retention.
+Setup backup DB mặc định vào data/backups trước cập nhật.
 
-Trong terminal thứ hai:
+git status --short
+git add .
+git commit -m "feat: complete 0.6 network and family checkpoint with handover"
+git push
+.\run_windows.cmd
 
-```powershell
-.\.venv\Scripts\python.exe scripts\check_server.py
-```
+Không yêu cầu git init lại hoặc push --force. Không nói “đã push” khi mới tạo ZIP.
+Giữ cửa sổ launcher mở; nó tự mở parent và child. run_demo.cmd là mode bằng nút,
+run_lan.cmd là HTTPS LAN (đọc NETWORK_DNS trước khi cấu hình trust/firewall).
 
-Kết quả mong đợi: 5 dòng PASS. Script chưa kiểm tra tài nguyên CDN của Swagger UI.
-Không cần activate môi trường hoặc đổi PowerShell Execution Policy. Thư mục
-`.venv` đã được ignore. Xem `docs/SETUP_WINDOWS.md` khi gặp lỗi.
-
-Tôi cần hướng dẫn terminal cụ thể: mở cửa sổ PowerShell thứ hai bằng Windows+R,
-gõ `powershell`, Enter. Giữ server chạy ở cửa sổ đầu. Khi một lệnh đã được dán
-trên dòng nhập, chỉ nhấn Enter; không dán lại nối vào cuối lệnh. Nếu xuất hiện
-`Terminate batch job (Y/N)?`, trả lời `Y` rồi chờ prompt PowerShell.
-
-## 6. Quy trình giữ mạch khi đổi tài khoản
-
-Khi bắt đầu, đọc theo thứ tự:
-1. `docs/PROJECT_STATUS.md` để biết đã làm/chưa làm và bằng chứng.
-2. `README.md`, `docs/SETUP_WINDOWS.md` để nắm cách chạy.
-3. `docs/ARCHITECTURE.md`, `docs/REQUIREMENTS.md`, `docs/ROADMAP.md`.
-4. Các file code liên quan đến việc đang làm; kiểm tra `git status`, lịch sử commit.
-
-Nếu file thiếu, hỏi đúng tên file. Nếu log mâu thuẫn tài liệu, chỉ ra và kiểm tra;
-không tự điền thông tin cho khớp. Không giả vờ nhớ những cuộc chat không được cung cấp.
-
-Sau mỗi mốc hoàn thành:
-- Cập nhật PROJECT_STATUS với trạng thái, cách kiểm tra, kết quả và việc tiếp theo.
-- Cập nhật README/hướng dẫn nếu lệnh chạy thay đổi.
-- Ghi CHANGELOG và cập nhật master prompt khi kiến trúc/định hướng thay đổi.
-- Commit code và tài liệu cùng nhau sau khi kiểm tra thích hợp.
-- Không commit .venv, mật khẩu, token, database hoặc dữ liệu thiết bị cá nhân.
-
-Khi tôi hỏi “đồ án đã làm đến đâu”, dựa vào repo hiện tại và bằng chứng,
-phân biệt: code đã có, kiểm thử đã qua, kiểm thử Windows còn thiếu, kế hoạch chưa làm.
-
-## 7. Bước tiếp theo và điều chưa rõ
-
-Phần chạy và kiểm tra M1 đã hoàn tất. Trước tiên xác định code/tài liệu M1 đã
-được commit/push hay chưa; nếu chưa thì giúp chốt Git. Sau đó mốc M2 là thiết bị,
-đăng nhập/ghép đôi/token, heartbeat, SQLite và hiển thị
-online/offline cơ bản. Giữ mỗi mốc đủ nhỏ để nhóm học và giải thích được.
-
-Cần xác nhận khi có ảnh hưởng tới lựa chọn:
-- Thầy bắt buộc socket TCP/UDP trực tiếp hay chấp nhận framework HTTPS/WebSocket?
-- Deadline, số người, phần bắt buộc/nâng cao trong rubric.
-- Định nghĩa thời gian dùng máy và ý nghĩa lệnh nghỉ 15 phút.
-- Quota tính theo thiết bị hay dùng chung cho một trẻ có nhiều máy.
-
-Chưa có câu trả lời thì ghi rõ chưa rõ, đừng dựng thành yêu cầu chính thức.
-Hãy bắt đầu bằng việc kiểm tra trạng thái hiện tại rồi tiếp tục đúng mốc đang dở.
+Hãy bắt đầu bằng việc xác định source/checkpoint đang có, nêu ngắn phần còn
+thiếu phù hợp ưu tiên, rồi tiếp tục công việc có thể làm. Sau mốc mới, cập nhật
+tài liệu/2 bản master, kiểm tra, gửi ZIP và lệnh push. Nếu thiếu dữ liệu cần thiết,
+chỉ hỏi đúng thông tin không thể suy ra, đừng bịa phần đã hoàn thành.

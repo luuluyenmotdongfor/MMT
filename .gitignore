@@ -1,4 +1,4 @@
-﻿.venv/
+.venv/
 venv/
 __pycache__/
 *.py[cod]
@@ -13,3 +13,10 @@ logs/
 *.db-*
 *.sqlite3
 *.sqlite3-*
+
+# Generated certificates/archives and local transfer files
+*.key
+*.pem
+*.pfx
+*.zip
+*.crt

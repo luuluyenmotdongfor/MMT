@@ -1,3 +1,5 @@
+> Tài liệu mốc lịch sử. Bản hiện tại là **0.6.0**; xem [PROJECT_STATUS](PROJECT_STATUS.md), [FAMILY_RULES](FAMILY_RULES.md) và [NETWORK_DNS](NETWORK_DNS.md). Những đoạn “chưa có” bên dưới mô tả thời điểm mốc cũ, không phải phạm vi hiện tại.
+
 # Chạy thử 0.2.0
 
 Bản này gộp M2 (kết nối) với các chức năng demo của M3 trong roadmap. UI dùng

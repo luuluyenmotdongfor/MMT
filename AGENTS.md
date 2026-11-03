@@ -1,35 +1,57 @@
-# MMT project instructions
+# MMT project instructions — checkpoint 0.6.0
 
-Read `MASTER_PROMPT.md`, `docs/PROJECT_STATUS.md`, `docs/ARCHITECTURE.md`,
-and the actual source before changing the project. Files and verified outputs
-take precedence over old conversation summaries.
+Read `docs/PROJECT_STATUS.md`, `README.md`, `MASTER_PROMPT.md`,
+`docs/ARCHITECTURE.md` and relevant source before editing. Verified source and
+test results take precedence over old chat summaries.
 
-Current checkpoint: **0.2.0 connected demo**. The user's latest instruction is
-to leave MASTER_PROMPT.md for a later end-of-day handover; do not update it now.
-It still describes M1. Use PROJECT_STATUS.md and actual code for current scope.
+## User's current instructions
 
-- Explain work in Vietnamese, using cậu–tớ, and guide the student one milestone
-  at a time. The group is allowed to use AI but must understand its implementation.
-- Target Windows 10/11 for the child device; the parent's phone accesses a web UI.
-- Keep implementation small enough for the group to explain. Name architectural
-  changes and explain their reason before making them.
-- Preserve working code and unrelated changes. Never invent missing source,
-  test results, teacher requirements, repository access, or deployment success.
-- Distinguish implemented code, locally tested behavior, user-verified Windows
-  behavior, and planned functionality in every handover.
-- After a completed milestone, update `docs/PROJECT_STATUS.md`, the README's run
-  instructions, `docs/CHANGELOG.md`, and `MASTER_PROMPT.md` as appropriate.
-- Never commit virtual environments, credentials, personal device records,
-  database files, or runtime logs.
-- The product is transparent parental control. Do not add hidden monitoring,
-  screenshots, message inspection, or arbitrary remote shell execution.
-- M2 still runs on loopback HTTP only. It adds parent authentication, pairing,
-  heartbeat, SQLite, two browser UIs, demo quota and extra-time requests.
-  TLS, WebSocket and actual Windows usage/enforcement remain future work.
-- Keep the distinction visible: the demo counter is manually started/paused;
-  it does not measure foreground apps, lock Windows or filter DNS.
-- For M1 verification: install `requirements-lock.txt`, start Uvicorn, and run
-  `python scripts/check_server.py`. Do not describe that check as verification
-  of Windows device enforcement, TLS, or an actual child agent. M1 server HTTP
-  checks have passed on the user's Windows machine with Python 3.13.13; preserve
-  that evidence separately from future device-control tests.
+- Explain in Vietnamese, using cậu–tớ. This is a Computer Networks coursework;
+  AI is permitted, and the group must understand its code and network protocols.
+- Continue practical implementation without manual-test/confirmation gates.
+  Run suitable automated checks and report native Windows gaps honestly.
+- After each completed milestone, report implemented work, remaining work and
+  a justified approximate percentage. Use the weighted checklist in PROJECT_STATUS.
+- **Deliver a ZIP; the user updates their Windows checkout and pushes. Do not
+  connect/write to GitHub directly.** No remote push is implied by a local commit.
+- The user explicitly requested the final handover now. Keep the full master
+  prompt in **both MASTER_PROMPT.md and the README details block**, synchronized.
+- Preserve working features. Omit unfinished changes from a delivery and record
+  the next task. Do not promise bug-free software from passing fixture tests.
+- No subagent/delegation requirement is present.
+
+## Scope and safeguards
+
+Target child Windows 10/11; the parent's phone uses the web dashboard.
+The current implementation is a user-session agent, not a Windows Service.
+Keep manual demo and Windows identities/databases separate.
+
+No covert monitoring, screenshots, keystroke/message/content collection,
+HTTPS decryption or arbitrary remote shell. App identity uses executable
+path and SHA-256; **no publisher/Authenticode verification** yet.
+No automatic OS DNS/firewall/root-certificate changes.
+
+Enforcement is opt-in with a visible 30-second desktop notice, a local relief
+button, fixed operations and durable results. Persist requested before native
+calls, never replay a possibly executed operation after restart, and observe
+Windows/process state before claiming confirmed success. Do not close protected
+OS/agent/browser/terminal/editor processes or arbitrary server-supplied PIDs.
+This lab is bypassable; do not describe it as tamper-resistant.
+
+## Architecture and verification
+
+FastAPI/Uvicorn, SQLite WAL, vanilla HTML/CSS/JS. HTTP loopback default;
+optional TLS LAN and authenticated WebSocket wakeup with HTTP heartbeat fallback.
+DNS uses real UDP/TCP sockets and dnspython parsing. Only requests routed through
+the proxy are filtered; no global categorization database is bundled.
+
+Use `python scripts/verify.py` for automated regression, preferably in a fresh
+environment installed from requirements-lock.txt. It uses temporary databases
+and fake native actions. Node is optional for DOM-stub checks.
+The saved evidence is Linux/Python 3.12.14: 100 unit tests plus 37 HTTP/network
+groups; the five M1 checks are included in M2's 11 groups. Browser layout,
+phone/CA/firewall and native Windows 0.4+ operations remain unverified.
+
+Do not commit runtime data, credentials, certificate private keys, virtual
+environments, test logs or generated ZIPs. Update current documentation with
+source changes. Historical M1–0.5 docs are explicitly marked historical.

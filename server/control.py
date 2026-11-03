@@ -1,0 +1,89 @@
+"""Durable, device-scoped lock commands. Only the fixed 'lock' operation exists."""
+import time
+
+from fastapi import HTTPException
+
+PENDING = ("queued", "warning", "cancel_requested", "requested")
+EXECUTED = ("requested", "locked", "unconfirmed")
+
+
+def expire(connection):
+    now = time.time()
+    connection.execute("""UPDATE commands SET status='expired',updated=?,detail='Lệnh đã quá 120 giây.'
+        WHERE status IN ('queued','warning','cancel_requested') AND expires<=?""", (now, now))
+    connection.execute("""UPDATE commands SET status='unconfirmed',updated=?,detail='Chưa nhận xác nhận khóa từ agent.'
+        WHERE status='requested' AND updated<?""", (now, now-30))
+
+
+def audit(connection, device_id, action, detail):
+    at, legacy_id = time.time(), None
+    if device_id is not None:
+        legacy_id = connection.execute("INSERT INTO control_audit(device_id,action,detail,at) VALUES(?,?,?,?)",
+                                       (device_id, action, detail, at)).lastrowid
+    connection.execute("INSERT INTO audit_events(device_id,action,detail,at,legacy_id) VALUES(?,?,?,?,?)",
+                       (device_id, action, detail, at, legacy_id))
+
+
+def create(connection, device_id, command_id):
+    expire(connection)
+    known = connection.execute("SELECT * FROM commands WHERE id=?", (command_id,)).fetchone()
+    if known:
+        if known["device_id"] != device_id:
+            raise HTTPException(409, "Mã lệnh đã được dùng cho thiết bị khác.")
+        return dict(known)  # Retry the same ID never creates another lock.
+    device = connection.execute("SELECT * FROM devices WHERE id=?", (device_id,)).fetchone()
+    if not device:
+        raise HTTPException(404, "Không tìm thấy thiết bị.")
+    if (device["measurement_mode"] != "windows" or not device["control_ready"] or
+            not device["last_seen"] or time.time()-device["last_seen"] >= 15):
+        raise HTTPException(409, "Agent Windows chưa sẵn sàng nhận lệnh. Kiểm tra trạng thái thiết bị.")
+    if connection.execute("SELECT 1 FROM commands WHERE device_id=? AND status IN (?,?,?,?)",
+                          (device_id, *PENDING)).fetchone():
+        raise HTTPException(409, "Thiết bị đang có một lệnh chờ xử lý.")
+    now = time.time()
+    connection.execute("INSERT INTO commands VALUES(?,?,?,?,?,?,?)",
+                       (command_id, device_id, "queued", now, now+120, now, "Chờ agent nhận lệnh."))
+    audit(connection, device_id, "lock_queued", command_id)
+    return dict(connection.execute("SELECT * FROM commands WHERE id=?", (command_id,)).fetchone())
+
+
+def cancel(connection, command_id):
+    expire(connection)
+    row = connection.execute("SELECT * FROM commands WHERE id=?", (command_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Không tìm thấy lệnh.")
+    if row["status"] in ("cancel_requested", "cancelled"):
+        return {"status": row["status"]}
+    if row["status"] not in ("queued", "warning"):
+        raise HTTPException(409, "Lệnh đã xử lý hoặc hết hạn; không thể thu hồi yêu cầu khóa đã gửi Windows.")
+    connection.execute("UPDATE commands SET status='cancel_requested',updated=? WHERE id=?", (time.time(), command_id))
+    audit(connection, row["device_id"], "cancel_requested", command_id)
+    return {"status": "cancel_requested"}
+
+
+def accept_results(connection, device_id, results):
+    for result in results:
+        row = connection.execute("SELECT * FROM commands WHERE id=? AND device_id=?",
+                                 (str(result.id), device_id)).fetchone()
+        if not row:
+            raise HTTPException(409, "Kết quả lệnh không thuộc thiết bị này.")
+        old, new = row["status"], result.status
+        # A late warning cannot resurrect a terminal/cancelled command. A native
+        # result may arrive after cancellation/expiry: report what actually happened.
+        if old == "locked" or (old in EXECUTED and new not in ("locked", "unconfirmed")):
+            continue
+        if new == "warning" and old != "queued":
+            continue
+        if old in ("cancelled", "expired", "failed", "cancel_requested") and new == "warning":
+            continue
+        if old in ("cancelled", "expired", "failed") and new not in EXECUTED:
+            continue
+        if old != new:
+            connection.execute("UPDATE commands SET status=?,detail=?,updated=? WHERE id=?",
+                               (new, result.detail, time.time(), str(result.id)))
+            audit(connection, device_id, "lock_"+new, str(result.id))
+
+
+def for_device(connection, device_id):
+    return [dict(row) for row in connection.execute(
+        "SELECT * FROM commands WHERE device_id=? ORDER BY created DESC LIMIT 20", (device_id,))]
