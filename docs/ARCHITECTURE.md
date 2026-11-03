@@ -1,67 +1,56 @@
-# Kiến trúc MMT
+# Kiến trúc MMT 0.2.0
 
-## Hiện tại: M1
+## Hiện tại
 
-Một tiến trình Uvicorn phục vụ ứng dụng FastAPI trên `127.0.0.1:8000`.
-Trình duyệt hoặc `scripts/check_server.py` đóng vai trò HTTP client.
+Hai tiến trình Uvicorn độc lập, kết nối qua HTTP/JSON trên loopback:
 
-| File | Trách nhiệm |
-|---|---|
-| `server/__init__.py` | Phiên bản server |
-| `server/main.py` | Tạo ứng dụng, route HTTP và schema phản hồi health |
-| `scripts/setup_env.py` | Tạo môi trường và cài phụ thuộc đã khóa phiên bản |
-| `scripts/check_server.py` | Kiểm tra dịch vụ đang chạy qua HTTP thật |
-| `setup.cmd`, `run_server.cmd` | Điểm chạy thuận tiện trên Windows |
-
-Chưa có database, agent thật, thông tin trẻ hoặc lệnh quản lý máy.
-
-## Kiến trúc mục tiêu đọc từ ảnh
-
-1. **Agent trên Windows 10/11**: service áp dụng chính sách, đếm thời gian,
-   kiểm soát ứng dụng, DNS proxy cục bộ và cache SQLite.
-2. **Giao diện trẻ trong phiên người dùng**: thời gian còn lại, lý do bị chặn,
-   yêu cầu thêm giờ, thông báo công khai và màn hình minh bạch.
-3. **Server**: xác thực, ghép đôi/quản lý thiết bị, phát hành chính sách,
-   nhận sự kiện, chuyển lệnh, báo cáo và nhật ký thao tác.
-4. **Dashboard phụ huynh**: web sử dụng được bằng điện thoại, cấu hình hạn mức,
-   lịch, danh sách app/tên miền, duyệt yêu cầu và xem báo cáo.
-
-Trong ảnh: Python + pywin32/psutil ở agent; FastAPI + Uvicorn; SQLite + SQLAlchemy
-ở server; dashboard có thể dùng Jinja2 + HTMX hoặc React. Đây là hướng trong tài
-liệu minh họa, chưa đủ bằng chứng rằng mọi thư viện đều bắt buộc.
-
-## Giao tiếp dự kiến
-
-| Kênh | Vai trò | Hiện trạng |
+| Thành phần | Địa chỉ / file | Trách nhiệm |
 |---|---|---|
-| HTTPS | Đăng nhập, ghép đôi, chính sách, sự kiện và báo cáo | M1 mới có HTTP loopback |
-| WebSocket bảo mật | Chuyển lệnh/cập nhật cần phản hồi nhanh | Chưa có |
-| Heartbeat | Agent báo trạng thái định kỳ, trong ảnh là 60 giây | Chưa có |
-| Named pipe hoặc HTTP loopback có token | UI trẻ giao tiếp với service | Chưa có |
-| DNS proxy `127.0.0.1:53` | Lọc tên miền theo chính sách | Chưa có |
+| Server | `127.0.0.1:8000`, `server/` | Auth, ghép đôi, policy, heartbeat, yêu cầu, báo cáo |
+| Agent | `127.0.0.1:8765`, `agent/` | Bộ đếm demo, cache SQLite, outbox, đồng bộ, API UI con |
+| Dashboard phụ huynh | `/dashboard`, `web/parent.*` | Cấu hình, duyệt yêu cầu, xem thiết bị/báo cáo |
+| UI con | `/` trên agent, `web/child.*` | Xem giờ, bật/tắt demo, gửi yêu cầu |
+| Lưu trữ server | `data/server.sqlite3` | Account/session, thiết bị, pairing, usage, allowance, requests |
+| Lưu trữ agent | `data/agent.sqlite3` | Identity/token, policy, usage, hàng đợi yêu cầu |
+| Launcher | `scripts/run_demo.py` | Khởi động/dừng hai tiến trình cùng nhau |
 
-WebSocket không đồng nghĩa với việc tự viết bằng API socket TCP/UDP.
-Nếu thầy yêu cầu socket trực tiếp, phải xác định phạm vi rồi điều chỉnh kênh
-giao tiếp; không được khẳng định FastAPI đã đáp ứng yêu cầu đó.
+Agent gửi heartbeat mỗi 5 giây. Dashboard lấy số liệu mỗi 2 giây; UI con lấy
+trạng thái local mỗi giây. Phụ huynh chỉ ghi policy lên server, agent nhận ở
+heartbeat kế tiếp. Hai tab không trao đổi trực tiếp với nhau.
 
-## Các quyết định và giới hạn
+SQLite dùng WAL, foreign key và transaction. Dùng thư viện `sqlite3` sẵn trong
+Python để giữ bản demo ít phụ thuộc; SQLAlchemy trong ảnh là hướng tham khảo,
+chưa xác nhận bắt buộc. Frontend thuần HTML/CSS/JS, không build npm hoặc CDN.
 
-- M1 dùng Python/FastAPI vì khớp hướng trong ảnh và tiện học từng phần.
-- Dùng một server, HTTP trên loopback để kiểm tra nền tảng trước.
-- Chưa chốt frontend framework, thuật toán tính idle hoặc thiết kế giao thức agent.
-- Service và UI là hai vai trò khác nhau; khi triển khai Windows phải xử lý
-  riêng phiên người dùng và quyền service, không giả định service hiện UI trực tiếp.
-- Mất mạng: mục tiêu agent vẫn thực thi quy tắc lưu cục bộ và gửi lại sự kiện
-  sau khi nối lại. Cần ID sự kiện/lệnh và xử lý lặp; hiện chưa triển khai.
-- Lọc DNS là lọc tên miền, không mặc nhiên đọc hay phân loại từng trang/video
-  bên trong một tên miền. Mục tiêu không giải mã HTTPS hoặc lưu từng URL.
-- Chưa kiểm chứng agent chống bị tắt/gỡ. Không được gọi sản phẩm là khó vượt qua
-  hoặc sẵn sàng dùng thực tế chỉ vì UI có nút bật/tắt.
+## Các điểm đáng học trong code
 
-## Tài liệu kỹ thuật
+- Session phụ huynh: random token trong cookie HttpOnly/SameSite Strict; server
+  lưu hash và thời hạn. POST/PUT của phụ huynh kiểm tra CSRF và Origin.
+- Token agent: sinh ngẫu nhiên, lưu local trước khi enroll, server chỉ lưu hash.
+  Mã pairing một lần có TTL; retry cùng enrollment ID/token lấy lại cùng thiết bị.
+- Usage gửi tổng ngày; server `MAX(old,new)` chống cộng trùng khi retry. Demo tin
+  số liệu từ agent đã xác thực; chưa chống sửa đồng hồ hoặc sửa DB trên máy con.
+- Request UUID + transaction duyệt/cộng giờ đảm bảo retry không thưởng hai lần.
+- Mất server: cache policy, usage và outbox còn ở agent. Có mạng lại tự đồng bộ;
+  request quá ngày hết hạn, phút thưởng không chuyển sang ngày mới.
 
-- FastAPI: https://fastapi.tiangolo.com/tutorial/first-steps/
-- Python venv: https://docs.python.org/3/library/venv.html
-- Python socket: https://docs.python.org/3/howto/sockets.html
-- FastAPI WebSocket: https://fastapi.tiangolo.com/advanced/websockets/
-- Windows service/UI: https://learn.microsoft.com/en-us/windows/win32/services/interactive-services
+Xem `M2_DEMO.md` để đọc luồng thao tác, bảng endpoint và cách chạy kiểm tra.
+
+## Mục tiêu tiếp theo từ đề minh họa
+
+Child Windows 10/11 chạy service quản lý policy, thời gian, app và DNS; UI nằm
+trong phiên người dùng, giao tiếp có xác thực với service. Server quản lý thiết
+bị qua HTTPS, dùng WebSocket cho lệnh gấp. Phụ huynh dùng trình duyệt điện thoại.
+
+Hiện M2 chỉ là user-session agent và demo counter trên một máy. HTTP chưa có
+TLS, chưa dùng WebSocket hoặc gọi socket TCP/UDP trực tiếp, chưa có Windows
+Service, app controller hay DNS proxy. Không đọc tin nhắn, chụp màn hình hoặc
+thực thi shell từ xa. Khi làm enforcement phải kiểm tra ranh giới service/UI,
+quyền Windows, thao tác gỡ và khôi phục cấu hình.
+
+Tài liệu chính thức tham khảo:
+- https://fastapi.tiangolo.com/advanced/response-cookies/
+- https://docs.python.org/3/library/sqlite3.html
+- https://docs.python.org/3/howto/sockets.html
+- https://fastapi.tiangolo.com/advanced/websockets/
+- https://learn.microsoft.com/en-us/windows/win32/services/interactive-services

@@ -1,4 +1,4 @@
-# Runtime lock for M1; Python 3.11+ (verified on 3.12).
+# Runtime lock for M1 / 0.2.0; Python 3.11+ (verified on 3.12).
 annotated-doc==0.0.5
 annotated-types==0.8.0
 anyio==4.16.0

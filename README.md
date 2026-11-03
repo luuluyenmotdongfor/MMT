@@ -1,65 +1,79 @@
-# MMT - Parental Control
+# MMT · Đồng Hành
 
-Đồ án môn Mạng máy tính: hệ thống quản lý thời gian, ứng dụng và truy cập web
-trên máy Windows của trẻ, với dashboard web cho phụ huynh.
+Đồ án Mạng máy tính: quản lý thời gian dùng máy Windows của trẻ, với giao diện
+web cho phụ huynh. **Bản hiện tại: 0.2.0 — demo kết nối hai tiến trình.**
 
-**Mốc hiện tại: M1 — khung server HTTP chạy được.** Có `GET /`, `GET /health`
-và tài liệu API tự sinh. Chưa có agent, dashboard phụ huynh, bộ đếm, đăng nhập,
-chặn ứng dụng hoặc lọc web. Đây chưa phải sản phẩm parental control hoàn chỉnh.
+Có thể thao tác thật: tạo mật khẩu phụ huynh, ghép đôi thiết bị, xem online/offline,
+đặt số phút mỗi ngày, chạy bộ đếm demo, xin thêm giờ, duyệt/từ chối, xem báo cáo
+7 ngày. Dữ liệu được lưu trong SQLite; agent giữ giới hạn và hàng đợi khi mất
+kết nối server. Không có dữ liệu mẫu giả làm số liệu thực.
 
-Đã qua 5/5 kiểm tra HTTP trên Linux / Python 3.12.14 và trên máy Windows của
-người dùng / Python 3.13.13 ngày 03/11/2026. Chi tiết ở
-[docs/VERIFICATION_M1.md](docs/VERIFICATION_M1.md).
+**Bộ đếm hiện tại được bật/tắt bằng nút trên giao diện. Chưa đo ứng dụng Windows,
+khóa máy, chặn app hoặc lọc web.** Agent chạy trong phiên người dùng, chưa phải
+Windows Service. Chỉ chạy trên máy hiện tại qua HTTP loopback.
 
-## Chạy trên Windows
+## Chạy trên Windows — một cửa sổ PowerShell
 
-Cần Python 3.11 trở lên; khuyến nghị Python 3.12. Mở PowerShell tại thư mục repo:
+Tại thư mục dự án (ví dụ `C:\Users\Lenovo\Projects\MMT`):
 
 ```powershell
 .\setup.cmd
-.\run_server.cmd
+.\run_demo.cmd
 ```
 
-Chỉ chạy lệnh thứ hai khi cài đặt thành công. Script tạo môi trường `.venv`
-và cài các phiên bản trong `requirements-lock.txt`. Không cần activate môi trường.
+Nếu đã cài và chạy thành công M1 thì **bỏ qua setup**: M2 không thêm thư viện.
+Dừng server cũ bằng Ctrl+C trước khi chạy demo. Nếu hỏi `Terminate batch job
+(Y/N)?`, nhập `Y` rồi Enter, đợi dòng `PS ...>` xuất hiện.
 
-- Thông tin server: <http://127.0.0.1:8000/>
-- Kiểm tra server: <http://127.0.0.1:8000/health>
-- Thử API bằng Swagger UI: <http://127.0.0.1:8000/docs>
+`run_demo.cmd` khởi động cả server và agent, rồi tự mở hai trang:
 
-Giữ terminal server mở. Dừng bằng `Ctrl+C`. Cửa sổ server tự tải lại khi sửa code.
-Swagger UI mặc định cần Internet để tải JavaScript/CSS từ CDN; `/health` vẫn
-hoạt động khi không có Internet sau khi đã cài xong thư viện.
+| Trang | Địa chỉ | Thao tác |
+|---|---|---|
+| Phụ huynh | http://127.0.0.1:8000/dashboard | Tạo mật khẩu, thêm thiết bị, lấy mã ghép đôi |
+| Của con | http://127.0.0.1:8765 | Nhập mã, bấm Bắt đầu demo, gửi yêu cầu |
 
-Mở một PowerShell thứ hai tại repo để kiểm tra HTTP:
+1. Ở trang phụ huynh, tạo mật khẩu riêng từ 8 ký tự và nhớ mật khẩu.
+2. Bấm **Thêm thiết bị**, nhập tên → lấy mã 8 ký tự.
+3. Sang trang của con, nhập mã → **Ghép đôi** → **Bắt đầu demo**.
+4. Con gửi yêu cầu thêm 20 phút. Phụ huynh vào **Yêu cầu** → **Duyệt**.
+5. Khoảng 5 giây sau, con nhận thêm thời gian. Thử **Đổi giới hạn** và **Báo cáo**.
+
+Giữ cửa sổ PowerShell mở. Ctrl+C dừng cả hai tiến trình. Đóng tab trình duyệt
+không dừng agent hoặc đồng hồ đang chạy. Lần chạy sau dữ liệu còn nguyên;
+đồng hồ khởi động ở trạng thái tạm dừng.
+
+## Kiểm tra tự động
+
+Không cần tự mở server hoặc agent; lệnh đầu tự tạo bản chạy riêng với dữ liệu
+tạm, không đụng database demo của cậu:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts\check_server.py
+.\.venv\Scripts\python.exe scripts\check_m2.py
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Kết quả mong đợi: năm dòng `PASS` và `M1 HTTP smoke check passed (5 checks).`
+Kết quả mong đợi: `M2 integration passed (11 groups).` và `Ran 6 tests ... OK`.
+Bộ kiểm tra M1 vẫn dùng được: `python scripts/check_server.py` khi server đang chạy.
+M1 đã được người dùng xác nhận 5/5 trên Windows/Python 3.13.13; M2 cần xác nhận
+lại trên máy Windows của người dùng. Kết quả máy build ở `docs/PROJECT_STATUS.md`.
 
-## Cách chạy thủ công / Linux
+## Cấu trúc để nhóm đọc code
 
-```bash
-python scripts/setup_env.py
-.venv/bin/python -m uvicorn server.main:app --host 127.0.0.1 --port 8000
-```
-
-Trên Windows, thay `.venv/bin/python` bằng `.\.venv\Scripts\python.exe`.
-M1 chỉ lắng nghe trên máy hiện tại. Chưa dùng bản này để công khai trên Internet.
-
-## Tài liệu
-
-| File | Mục đích |
+| Thư mục / file | Vai trò |
 |---|---|
-| [MASTER_PROMPT.md](MASTER_PROMPT.md) | Bàn giao sang tài khoản hoặc trợ lý mới |
-| [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) | Trạng thái, bằng chứng kiểm thử, bước tiếp theo |
-| [docs/SETUP_WINDOWS.md](docs/SETUP_WINDOWS.md) | Cài đặt, chạy, xử lý lỗi và commit |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Kiến trúc hiện tại và hướng phát triển |
-| [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | Chức năng đọc được từ ảnh và các điểm cần xác nhận |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Các mốc phát triển đề xuất |
-| [docs/CHANGELOG.md](docs/CHANGELOG.md) | Nhật ký thay đổi |
+| `server/main.py`, `server/database.py`, `server/security.py` | API, dữ liệu và xác thực phụ huynh/thiết bị |
+| `agent/core.py`, `agent/main.py` | Bộ đếm demo, cache, hàng đợi, heartbeat, API giao diện con |
+| `web/` | Hai giao diện HTML/CSS/JavaScript, không cần npm hoặc CDN |
+| `mmt_common.py` | SQLite helper, băm token, ngày theo UTC+7 |
+| `scripts/run_demo.py` | Khởi động/dừng hai tiến trình bằng một lệnh |
+| `scripts/check_m2.py`, `tests/` | Kiểm tra giao tiếp thật và các trường hợp của bộ đếm |
+| `data/` | Tự sinh khi chạy; chứa dữ liệu và thông tin ghép đôi; không đưa lên Git |
 
-Mỗi khi hoàn thành một mốc, cập nhật tài liệu cùng code. Khi đổi tài khoản,
-gửi `MASTER_PROMPT.md` và cho trợ lý mới đọc repo hiện tại.
+Tài liệu ngắn: [kịch bản demo và kiến thức mạng](docs/M2_DEMO.md),
+[trạng thái](docs/PROJECT_STATUS.md), [kiến trúc](docs/ARCHITECTURE.md),
+[yêu cầu từ ảnh](docs/REQUIREMENTS.md), [roadmap](docs/ROADMAP.md).
+`MASTER_PROMPT.md` chưa cập nhật M2 theo yêu cầu của người dùng; sẽ chốt cuối buổi.
+
+Trên Linux/macOS: `python scripts/setup_env.py`, rồi
+`.venv/bin/python scripts/run_demo.py`. Hai tiến trình và HTTP chạy đa nền tảng;
+điều này chưa chứng minh các chức năng Windows Service/khóa máy.

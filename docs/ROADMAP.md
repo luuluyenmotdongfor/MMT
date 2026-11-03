@@ -2,6 +2,9 @@
 
 Đây là thứ tự phát triển, không phải cam kết tiến độ hoặc thang chấm của thầy.
 
+**Cập nhật 0.2.0:** đã gộp M2 và phần demo của M3 để có một vòng thao tác hoàn
+chỉnh; đã kiểm tra API/agent trên máy build, chờ chạy Windows. Tiếp theo là M4.
+
 | Mốc | Kết quả cần thấy | Điều kiện chốt |
 |---|---|---|
 | M0 | Repo, README, .gitignore | Đã push `168eac3` |

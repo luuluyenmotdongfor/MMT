@@ -1,5 +1,9 @@
 # Chạy M1 trên Windows bằng PowerShell
 
+> Phần dưới lưu hướng dẫn M1 đã kiểm chứng. **Bản hiện tại là 0.2.0**:
+> xem [README](../README.md) và [M2_DEMO.md](M2_DEMO.md); chạy `run_demo.cmd`
+> để mở cả server lẫn agent bằng một lệnh, không cần terminal thứ hai.
+
 ## 1. Đưa file vào repo
 
 Repo đã tồn tại ở `C:\Users\Lenovo\Projects\MMT`, nhánh `main`, đã có commit

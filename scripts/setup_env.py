@@ -35,7 +35,7 @@ def main() -> int:
         print("Keep the error output and report it before continuing.", file=sys.stderr)
         return 1
 
-    print("Setup completed. On Windows run: .\\run_server.cmd")
+    print("Setup completed. On Windows run: .\\run_demo.cmd")
     return 0
 
 

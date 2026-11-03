@@ -1,5 +1,15 @@
 # Nhật ký thay đổi
 
+## 0.2.0 — demo kết nối, 03/11/2026
+
+- Thêm đăng nhập phụ huynh, session/CSRF, pairing/token, heartbeat và SQLite.
+- Thêm dashboard, UI con, hạn mức, bộ đếm demo, yêu cầu/duyệt/từ chối và báo cáo.
+- Cache và outbox cục bộ, gửi lại an toàn, dữ liệu tồn tại sau restart.
+- Thêm `run_demo.cmd` chạy hai tiến trình bằng một lệnh; không thêm dependency.
+- 11 nhóm integration qua HTTP thật và 6 counter tests PASS trên Linux/Python 3.12.14.
+- Chưa thực thi Windows enforcement; chờ chạy M2 trên Windows người dùng.
+- Theo yêu cầu người dùng, master prompt để cuối buổi, chưa cập nhật ở bản này.
+
 ## 0.1.0 — M1, kiểm chứng ngày 03/11/2026
 
 - Thêm server FastAPI với `/`, `/health`, schema phản hồi và tài liệu OpenAPI.
