@@ -5,8 +5,14 @@ from typing import Literal
 from pydantic import Field, field_validator, model_validator
 from mmt_rules import RuleModel, Schedule, allowed_now
 
-CATEGORY_NAMES = {"adult": "Nội dung người lớn", "gambling": "Cờ bạc", "violence": "Bạo lực",
-                  "social": "Mạng xã hội", "education": "Giáo dục"}
+CATEGORY_NAMES = {"education": "Giáo dục", "entertainment": "Giải trí", "social": "Mạng xã hội",
+                  "games": "Trò chơi", "age_inappropriate": "Chưa phù hợp tuổi", "uncategorized": "Chưa phân loại"}
+# Coursework fixture: neutral reserved .example names, never real harmful sites.
+DOMAIN_DATASET = tuple((f'{category.replace("_", "-")}-{number:03d}.example', category)
+                       for category in CATEGORY_NAMES for number in range(1, 41))
+# Verified school/government portals; a parent policy cannot remove these entries.
+SAFETY_DOMAINS = frozenset({'thquoixuan.hcm.edu.vn', 'moet.gov.vn',
+                            'cuctreem.molisa.gov.vn'})
 
 
 def domain_name(value):
@@ -30,7 +36,7 @@ def domain_name(value):
 
 
 class CategoryRule(RuleModel):
-    category: Literal["adult", "gambling", "violence", "social", "education"]
+    category: Literal["education", "entertainment", "social", "games", "age_inappropriate", "uncategorized"]
     action: Literal["allow", "block", "schedule"] = "block"
     domains: list[str] = Field(default_factory=list, max_length=500)
 
@@ -45,9 +51,9 @@ class WebPolicy(RuleModel):
     default_action: Literal["allow", "block"] = "allow"
     allow_domains: list[str] = Field(default_factory=list, max_length=500)
     block_domains: list[str] = Field(default_factory=list, max_length=500)
-    categories: list[CategoryRule] = Field(default_factory=list, max_length=5)
+    categories: list[CategoryRule] = Field(default_factory=list, max_length=6)
     limited_schedule: Schedule = Field(default_factory=Schedule)
-    safe_search: bool = Field(default=False, strict=True)
+    safe_search: bool = Field(default=True, strict=True)
     youtube_restricted: bool = Field(default=False, strict=True)
 
     @field_validator("allow_domains", "block_domains")
@@ -57,6 +63,14 @@ class WebPolicy(RuleModel):
 
     @model_validator(mode="after")
     def unique_categories(self):
+        if self.enabled and not self.safe_search:
+            raise ValueError('SafeSearch luôn bật khi lọc DNS cho trẻ 6–11 tuổi.')
+        denied = set(self.block_domains)
+        for row in self.categories:
+            if row.action != 'allow':
+                denied.update(row.domains)
+        if any(matches(safety, denied) for safety in SAFETY_DOMAINS):
+            raise ValueError('Cổng trường và hỗ trợ khẩn cấp luôn được miễn chặn.')
         if len({row.category for row in self.categories}) != len(self.categories):
             raise ValueError("Mỗi danh mục chỉ xuất hiện một lần.")
         if any(row.action == "schedule" for row in self.categories) and not self.limited_schedule.enabled:
@@ -69,9 +83,11 @@ def matches(name, domains):
 
 
 def decision(name, policy, at=None):
+    name = name.lower().rstrip('.')
+    if matches(name, SAFETY_DOMAINS):
+        return 'allow', 'safety_exception'
     if not policy.get("enabled"):
         return "allow", "disabled"
-    name = name.lower().rstrip(".")
     if matches(name, policy.get("allow_domains", [])):
         return "allow", "allowlist"
     if matches(name, policy.get("block_domains", [])):
@@ -92,7 +108,22 @@ def safe_target(name, policy):
     name = name.lower().rstrip(".")
     if policy.get("safe_search") and name in ("www.google.com", "www.google.com.vn"):
         return "forcesafesearch.google.com"
+    if policy.get('safe_search') and name in ('www.bing.com', 'edgeservices.bing.com'):
+        return 'strict.bing.com'
+    if policy.get('safe_search') and name in ('duckduckgo.com', 'www.duckduckgo.com'):
+        return 'safe.duckduckgo.com'
     if policy.get("youtube_restricted") and name in ("www.youtube.com", "m.youtube.com",
             "youtubei.googleapis.com", "youtube.googleapis.com", "www.youtube-nocookie.com"):
         return "restrict.youtube.com"
     return None
+
+
+def default_web_policy(age_band='6-8'):
+    if age_band not in ('6', '7-11', '6-8', '9-11'):
+        return {}
+    groups = []
+    for category in CATEGORY_NAMES:
+        groups.append({'category': category,
+                       'action': 'block' if category in ('age_inappropriate', 'games') else 'allow',
+                       'domains': [domain for domain, group in DOMAIN_DATASET if group == category]})
+    return WebPolicy(enabled=True, safe_search=True, categories=groups).model_dump()

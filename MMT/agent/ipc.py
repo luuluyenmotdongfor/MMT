@@ -13,18 +13,22 @@ class Bridge:
         self.gate = gate or TrayGate()
         self._lock = threading.RLock()
         self._notice = {}
+        self._web_notice = {}
         self._shown = ''
         self._events = []
         self._actions = {}
         self._sample = None
+        self._feedback = []
         self.username = None
 
     def reset(self, session_id, username=None):
         with self._lock:
             self._notice = {}
+            self._web_notice = {}
             self._events.clear()
             self._actions.clear()
             self._sample = None
+            self._feedback = []
             self._shown = ''
             self.username = username
             return self.gate.bind(session_id)
@@ -33,6 +37,7 @@ class Bridge:
         with self._lock:
             self.gate.stop()
             self._notice = {}
+            self._web_notice = {}
             self._sample = None
             self._shown = ''
             self.username = None
@@ -44,7 +49,7 @@ class Bridge:
     def exchange(self, token, data):
         if not isinstance(data, dict) or not self.gate.authentic(token, data.get('session_id')):
             raise PermissionError('Wrong local token or session')
-        if set(data) - {'session_id', 'visible', 'shown', 'pause', 'sample', 'foreground_pid', 'result'} or type(data.get('visible')) is not bool:
+        if set(data) - {'session_id', 'visible', 'shown', 'pause', 'sample', 'foreground_pid', 'result', 'web_report'} or type(data.get('visible')) is not bool:
             raise ValueError('Invalid IPC payload')
         with self._lock:
             if not self.gate.heartbeat(token, data['session_id'], data['visible']):
@@ -57,6 +62,9 @@ class Bridge:
                 self._sample = (sample, time.monotonic(), data.get('foreground_pid'))
             if data.get('pause') == self._notice.get('id') and self._notice.get('id'):
                 self._events.append({'event': 'pause', 'id': data['pause']})
+            if data.get('web_report') == self._web_notice.get('id') and self._web_notice.get('id'):
+                self._events.append({'event': 'web_report', 'subject': self._web_notice['subject']})
+                self._web_notice = {}
             result = data.get('result')
             if isinstance(result, dict) and set(result) == {'id', 'ok'} and isinstance(result['id'], str) and type(result['ok']) is bool:
                 item = self._actions.get(result['id'])
@@ -64,7 +72,8 @@ class Bridge:
                     item[1]['ok'] = result['ok']
                     item[0].set()
             actions = [{'id': key, 'kind': 'lock'} for key, (signal, _) in self._actions.items() if not signal.is_set()]
-            return {'notice': dict(self._notice), 'actions': actions, 'ready': True}
+            return {'notice': dict(self._notice), 'web_notice': dict(self._web_notice),
+                    'feedback': list(self._feedback), 'actions': actions, 'ready': True}
 
     def sample(self):
         with self._lock:
@@ -75,6 +84,23 @@ class Bridge:
     def notice(self, payload):
         with self._lock:
             self._notice = dict(payload)
+
+    def set_feedback(self, requests):
+        with self._lock:
+            self._feedback = [{'id': row['id'], 'status': row['status']}
+                              for row in requests if row.get('status') in ('approved', 'rejected')][:20]
+
+    def web_blocked(self, subject, reason, actor):
+        import secrets
+        from ogk_events import domain_subject
+        if not self.gate.ready():
+            return
+        subject = domain_subject(subject)
+        with self._lock:
+            if self._web_notice.get('subject') == subject and time.monotonic() - self._web_notice.get('at', 0) < 5:
+                return
+            self._web_notice = {'id': secrets.token_urlsafe(12), 'subject': subject,
+                'reason': str(reason)[:180], 'actor': str(actor)[:80], 'at': time.monotonic()}
 
     def shown(self, notice_id):
         with self._lock:

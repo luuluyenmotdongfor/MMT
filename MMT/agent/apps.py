@@ -127,6 +127,7 @@ class AppTracker:
         with self.db.connect() as connection:
             policy = self.agent.effective_policy(connection)
             rules = {r["app_id"]: r for r in policy.get("app_rules", [])}
+            names = {r.get('process_name','').lower(): r for r in policy.get('app_rules', []) if r.get('process_name')}
             apps = [
                 dict(row)
                 for row in connection.execute(
@@ -139,13 +140,13 @@ class AppTracker:
             ]
         totals = {}
         for app in apps:
-            category = rules.get(app["app_id"], {}).get("category", "other")
+            category = (rules.get(app['app_id']) or names.get(app['name'].lower()) or {}).get('category', 'other')
             totals[category] = totals.get(category, 0) + app["used_seconds"]
         suspended, pause = quota_suspended(policy), break_until(policy, time.time())
         limits = policy.get("family_policy", {}).get("group_limits", {})
         for app in apps:
             app.pop("exe_path", None)
-            app["rule"] = rules.get(app["app_id"])
+            app["rule"] = rules.get(app['app_id']) or names.get(app['name'].lower())
             app["granted"] = app_granted(policy, app["app_id"], time.time())
             rule = app["rule"] or {}
             app["restriction"] = None
@@ -185,6 +186,7 @@ class AppTracker:
                     "kind": "app",
                     "target": target,
                     "reason": rows[target["app_id"]]["restriction"],
+                    'actor': rows[target['app_id']].get('rule',{}).get('actor','Phụ huynh') if rows[target['app_id']].get('rule') else 'Phụ huynh',
                 }
         except OSError as error:
             self.error = str(error)

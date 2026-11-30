@@ -12,7 +12,9 @@ EXPLAIN = ('Ứng dụng này ghi nhận gì về em?\n\n'
            'Ứng dụng đếm thời gian em dùng máy, tên ứng dụng và tên trang web. '
            'Em và bố mẹ cùng xem được. Bố mẹ đặt giờ và luật; em có thể xin thêm giờ.\n\n'
            'Ứng dụng không đọc tin nhắn, không ghi chữ em gõ và không chụp màn hình. '
-           'Nếu trang bị chặn, em có thể trao đổi với bố mẹ.')
+           'Nếu trang bị chặn, em có thể trao đổi với bố mẹ.\n\n'
+           'Nếu cần giúp đỡ khẩn cấp, em hãy gọi Tổng đài bảo vệ trẻ em 111. '
+           'Ứng dụng không chặn cuộc gọi khẩn cấp của Windows.')
 
 
 def send(port, token, body):
@@ -36,7 +38,7 @@ def run_tray():
     port = int(os.environ['OGK_IPC_PORT'])
     token = os.environ['OGK_IPC_TOKEN']
     session = int(os.environ['OGK_IPC_SESSION'])
-    sensor = WindowsActivity(idle_seconds=int(os.getenv('MMT_IDLE_SECONDS', '60')))
+    sensor = WindowsActivity(idle_seconds=int(os.getenv('MMT_IDLE_SECONDS', '300')))
     if sensor.initialization_error or sensor.session_id != session:
         raise RuntimeError(sensor.initialization_error or 'Wrong user session')
     root = tk.Tk()
@@ -73,6 +75,24 @@ def run_tray():
     detail = ttk.Label(notice, wraplength=490)
     detail.pack(padx=22, pady=10)
     shown, pending, pause, next_result = '', '', None, None
+    web_report, web_id, feedback_seen = None, '', set()
+    web_popup = tk.Toplevel(root)
+    web_popup.withdraw()
+    web_popup.title('Trang web bị chặn · Đồng Hành')
+    web_popup.geometry('540x260')
+    web_title = ttk.Label(web_popup, wraplength=490, font=('Segoe UI', 12, 'bold'))
+    web_title.pack(padx=20, pady=14)
+    web_detail = ttk.Label(web_popup, wraplength=490)
+    web_detail.pack(padx=20, pady=8)
+
+    def report_web():
+        nonlocal web_report
+        web_report = web_id
+        web_popup.withdraw()
+
+    ttk.Button(web_popup, text='Em nghĩ trang này bị chặn nhầm', command=report_web).pack(padx=10, pady=10)
+    ttk.Button(web_popup, text='Xin thêm giờ', command=lambda: webbrowser.open('http://127.0.0.1:8765')).pack(pady=2)
+    web_popup.protocol('WM_DELETE_WINDOW', web_popup.withdraw)
 
     def defer():
         nonlocal pause
@@ -97,7 +117,7 @@ def run_tray():
         raise RuntimeError('Không thể thông báo khởi động trong tray.')
 
     def pulse():
-        nonlocal shown, pending, pause, next_result
+        nonlocal shown, pending, pause, next_result, web_report, web_id
         if not icon.visible:
             root.quit()
             return
@@ -112,9 +132,11 @@ def run_tray():
         except Exception:
             foreground = 0
         payload = {'session_id': session, 'visible': True, 'shown': shown, 'pause': pause,
-                   'sample': asdict(sample), 'foreground_pid': foreground, 'result': next_result}
+                   'sample': asdict(sample), 'foreground_pid': foreground, 'result': next_result,
+                   'web_report': web_report}
         pause = None
         next_result = None
+        web_report = None
         try:
             answer = send(port, token, payload)
             if not answer.get('ready'):
@@ -136,6 +158,17 @@ def run_tray():
             shown = pending if notice.winfo_viewable() else ''
         else:
             notice.withdraw()
+        blocked = answer.get('web_notice') or {}
+        if blocked.get('id') and blocked['id'] != web_id:
+            web_id = blocked['id']
+            web_title.config(text=f"Trang {blocked['subject']} bị chặn")
+            web_detail.config(text=f"Lý do: {blocked['reason']}. Luật do {blocked['actor']} đặt.")
+            web_popup.deiconify()
+            web_popup.lift()
+        for item in answer.get('feedback', []):
+            if item['id'] not in feedback_seen:
+                feedback_seen.add(item['id'])
+                icon.notify('Bố mẹ đã '+('đồng ý' if item['status']=='approved' else 'từ chối')+' yêu cầu của em.', 'Phản hồi từ bố mẹ')
         for action in answer.get('actions', []):
             if action.get('kind') == 'lock':
                 ok = False

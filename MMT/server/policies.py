@@ -2,6 +2,7 @@
 
 import json
 import time
+from datetime import date
 from fastapi import HTTPException
 from mmt_common import today
 from server import apps
@@ -29,7 +30,7 @@ def bump(c, device_id, owner_id):
 
 def policy_snapshot(connection, device_id, owner_id):
     row = connection.execute(
-        """SELECT id,name,daily_seconds,measurement_mode,activity_state,idle_seconds,
+        """SELECT id,name,daily_seconds,weekday_seconds,weekend_seconds,measurement_mode,activity_state,idle_seconds,
         lock_on_limit,control_ready,control_status,schedule_policy,web_policy,dns_status,family_policy,owner_id,child_id,policy_version,policy_key,revoked_at,needs_reenroll,
         exception_policy,transparency FROM devices WHERE id=? AND owner_id=?""",
         (device_id, owner_id),
@@ -45,6 +46,7 @@ def policy_snapshot(connection, device_id, owner_id):
         (device_id, today(), owner_id),
     ).fetchone()
     result = dict(row)
+    result['daily_seconds'] = (result['weekend_seconds'] if date.fromisoformat(today()).weekday() >= 5 else result['weekday_seconds']) or result['daily_seconds']
     result["schedule_policy"] = json.loads(result["schedule_policy"])
     result["web_policy"] = json.loads(result["web_policy"])
     result["dns_status"] = json.loads(result["dns_status"])
@@ -63,6 +65,9 @@ def policy_snapshot(connection, device_id, owner_id):
             ),
             age_band=child["age_band"],
         )
+        if not result['web_policy']:
+            from mmt_web import default_web_policy
+            result['web_policy'] = default_web_policy(child['age_band'])
     policy_key = result.pop("policy_key")
     result["exceptions"] = json.loads(result.pop("exception_policy"))
     result["transparency"] = json.loads(result["transparency"])

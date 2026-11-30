@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS local_commands (
 """
 TERMINAL = ("cancelled", "expired", "locked", "closed", "unconfirmed", "failed")
 WARNING_SECONDS = 30
+SCHEDULE_SECONDS = 3
+QUOTA_GRACE_SECONDS = 60
 RELIEF_SECONDS = 600
 
 
@@ -28,6 +30,9 @@ class Enforcer:
         self.db.initialize(SCHEMA)
         self.pending = None
         self.last_step = None
+        self.warned = set()
+        self.last_remaining = None
+        self.warning_until = 0
         with self.db.connect(write=True) as connection:
             interrupted = connection.execute("SELECT 1 FROM local_commands WHERE status IN ('warning','requested') LIMIT 1").fetchone()
             connection.execute("""UPDATE local_commands SET status='cancelled',reported=0,
@@ -120,6 +125,28 @@ class Enforcer:
                 self.pending = None
             self.notice.send({})
 
+    def urgent(self, command):
+        """Bounded emergency path: bypass the normal 30-second warning."""
+        if command.get('action') != 'lock' or not self.notice.ready or (self.agent.gate and not self.agent.gate.ready()):
+            return False
+        command_id = command.get('id')
+        try:
+            from uuid import UUID
+            UUID(command_id)
+            with self.agent.lock, self.db.connect(write=True) as c:
+                if c.execute('SELECT 1 FROM local_commands WHERE id=?',(command_id,)).fetchone():
+                    return True
+                c.execute('INSERT INTO local_commands(id,kind,status,expires,detail,updated) VALUES(?,?,?,?,?,?)',
+                          (command_id,'remote','requested',time.time()+10,'Lệnh khẩn từ phụ huynh.',time.time()))
+            self.notice.send({'id':command_id,'title':'Phụ huynh khóa máy ngay',
+                              'description':'Bố mẹ đặt luật này. Em hãy đăng nhập lại khi được cho phép.',
+                              'actor':'Phụ huynh'})
+            self.lock_action()
+            return True
+        except (OSError,TypeError,ValueError):
+            self.set_status(command_id,'failed','Không thể khóa: Tray hoặc Windows chưa sẵn sàng.')
+            return False
+
     def finish(self, status, detail, cooldown=False):
         self.set_status(self.pending["id"], status, detail)
         self.pending = None
@@ -143,7 +170,15 @@ class Enforcer:
         for event in self.notice.poll_events():
             if self.pending and event.get("id") == self.pending["id"]:
                 self.defer()
+            elif event.get('event') == 'web_report':
+                from ogk_events import domain_subject
+                try:
+                    domain = domain_subject(event['subject'])
+                    self.agent.add_request(1, f'Em nghĩ trang {domain} bị chặn nhầm.', kind='web')
+                except (ValueError, KeyError):
+                    pass
         state = self.agent.snapshot()
+        self.quota_warning(state, mono)
         if self.pending and self.pending.get("attempted"):
             if self.pending["kind"] == "app":
                 try:
@@ -198,7 +233,7 @@ class Enforcer:
                 return
             if self.notice.acknowledged(p["id"]):
                 if p["deadline"] is None:
-                    p["deadline"] = mono+WARNING_SECONDS
+                    p["deadline"] = mono+({'schedule': SCHEDULE_SECONDS, 'quota': QUOTA_GRACE_SECONDS}.get(p['kind'], WARNING_SECONDS))
                 elif mono >= p["deadline"]:
                     # Persist BEFORE native action: never repeat a possibly applied action
                     # after a lost network reply or a process crash.
@@ -225,7 +260,8 @@ class Enforcer:
                 return
             self.show_pending()
             return
-        self.notice.send({})  # Also keeps the desktop helper's watchdog alive.
+        if mono >= self.warning_until:
+            self.notice.send({})
         with self.db.connect() as connection:
             queued = connection.execute("SELECT * FROM local_commands WHERE status='queued' ORDER BY updated LIMIT 1").fetchone()
         if queued:
@@ -257,22 +293,43 @@ class Enforcer:
             return {"kind": "schedule"}
         return self.agent.apps.next_violation() if self.agent.apps else None
 
+    def quota_warning(self, state, mono):
+        if not state.get('paired') or not state.get('lock_on_limit') or state.get('quota_suspended'):
+            return
+        remaining = state['remaining_seconds']
+        if self.last_remaining is not None and remaining > self.last_remaining:
+            self.warned.clear()
+        self.last_remaining = remaining
+        for threshold in (600, 300, 60):
+            if 0 < remaining <= threshold and threshold not in self.warned:
+                self.warned.add(threshold)
+                self.warning_until = mono + 5
+                self.notice.send({'id': f'quota-warning-{state["day"]}-{threshold}',
+                    'title': f'Còn {threshold//60} phút dùng máy',
+                    'description': 'Bố mẹ đặt thời gian dùng máy. Em hãy lưu bài; có thể xin thêm giờ.',
+                    'actor': 'Phụ huynh'})
+                break
+
     def begin(self, command, state, mono):
         self.pending = {"id": command["id"], "kind": command["kind"], "expires": command["expires"],
                         "deadline": None, "started": mono, "day": state["day"],
-                        "target": command.get("target"), "reason": command.get("reason", "")}
-        detail = "Nhắc 30 giây trước khi đóng "+command["target"]["name"] if command["kind"] == "app" else "Đang nhắc lưu bài trước khi khóa 30 giây."
+                        "target": command.get("target"), "reason": command.get("reason", ""),
+                        'actor': command.get('actor', 'Phụ huynh')}
+        duration = {'schedule': SCHEDULE_SECONDS, 'quota': QUOTA_GRACE_SECONDS}.get(command['kind'], WARNING_SECONDS)
+        detail = f'Nhắc {duration} giây trước khi đóng '+command['target']['name'] if command['kind'] == 'app' else f'Đang nhắc lưu bài trước khi khóa {duration} giây.'
         self.set_status(command["id"], "warning", detail)
         self.show_pending()
 
     def show_pending(self):
         p = self.pending
-        seconds = max(0, math.ceil(p["deadline"]-time.monotonic())) if p["deadline"] is not None else WARNING_SECONDS
+        seconds = max(0, math.ceil(p["deadline"]-time.monotonic())) if p["deadline"] is not None else {'schedule': SCHEDULE_SECONDS, 'quota': QUOTA_GRACE_SECONDS}.get(p['kind'], WARNING_SECONDS)
         title = {"quota": "Đã hết hạn mức dùng máy hôm nay", "schedule": "Ngoài khung giờ dùng máy",
                  "remote": "Phụ huynh muốn con nghỉ dùng máy"}.get(p["kind"], "Ứng dụng cần tạm nghỉ")
-        payload = {"id": p["id"], "title": title, "seconds": seconds}
+        payload = {"id": p["id"], "title": title, "seconds": seconds,
+                   'description': f'Luật do {p.get("actor", "Phụ huynh")} đặt. Hãy lưu bài trước khi khóa.',
+                   'actor': p.get('actor','Phụ huynh')}
         if p["kind"] == "app":
             name = p["target"]["name"]
             payload.update(title="Sắp đóng "+(name[:60]+"…" if len(name) > 60 else name), action="Đóng ứng dụng",
-                           description=p["reason"]+" Hãy lưu bài ngay. Ứng dụng sẽ bị kết thúc; thay đổi chưa lưu có thể mất.")
+                           description=p["reason"]+f' Luật do {p.get("actor", "Phụ huynh")} đặt. Hãy lưu bài ngay; thay đổi chưa lưu có thể mất.')
         self.notice.send(payload)

@@ -79,6 +79,41 @@ class EnforcementTests(unittest.TestCase):
         self.assertIsNone(self.control.pending)
         self.assertEqual(self.calls, 0)
 
+    def test_quota_warning_10_5_1_and_60_second_grace(self):
+        seen=[]
+        original=self.notice.send
+        def record(payload):
+            if payload.get('id','').startswith('quota-warning-'):
+                seen.append(payload['id'].rsplit('-',1)[-1])
+            original(payload)
+        self.notice.send=record
+        with self.agent.db.connect(write=True) as c:
+            self.agent.put(c,'policy',{'day':today(),'daily_seconds':700,'lock_on_limit':True})
+        for used in (100,400,640,700):
+            with self.agent.db.connect(write=True) as c:
+                c.execute('INSERT OR REPLACE INTO usage VALUES(?,?)',(today(),used))
+            self.advance(1)
+        self.assertEqual(seen,['600','300','60'])
+        self.advance(59)
+        self.assertEqual(self.calls,0)
+        self.advance(2)
+        self.assertEqual(self.calls,1)
+
+    def test_schedule_exclusion_locks_within_five_seconds(self):
+        with self.agent.db.connect(write=True) as c:
+            self.agent.put(c,'policy',{'day':today(),'daily_seconds':7200,
+                'schedule_policy':{'enabled':True,'matrix':['0'*48]*7}})
+        self.advance(5)
+        self.assertEqual(self.calls,1)
+
+    def test_urgent_lock_bypasses_thirty_second_warning(self):
+        command={'id':str(uuid4()),'action':'lock'}
+        self.assertTrue(self.control.urgent(command))
+        self.assertEqual(self.calls,1)
+        self.assertEqual(self.status(command['id']),'requested')
+        self.assertTrue(self.control.urgent(command))
+        self.assertEqual(self.calls,1)
+
     def test_visible_full_countdown_then_native_request_then_confirmation(self):
         command = self.command()
         self.control.step()
@@ -126,7 +161,8 @@ class EnforcementTests(unittest.TestCase):
 
     def test_remote_connection_loss_cancels_countdown(self):
         command = self.command()
-        self.advance(31, online=False)
+        self.agent.last_sync = self.wall-200  # More than two 60s heartbeats lost.
+        self.advance(1, online=False)
         self.assertEqual(self.status(command["id"]), "cancelled")
         self.assertEqual(self.calls, 0)
 
@@ -151,7 +187,7 @@ class EnforcementTests(unittest.TestCase):
 
     def test_cached_quota_works_offline_and_cooldown_prevents_repeated_lock(self):
         self.quota()
-        self.advance(32, online=False)
+        self.advance(62, online=False)  # 60s grace after quota is exhausted.
         self.assertEqual(self.calls, 1)
         self.agent.activity_state = "locked"
         self.advance(online=False)

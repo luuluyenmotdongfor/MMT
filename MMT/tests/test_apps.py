@@ -123,10 +123,11 @@ class AppTests(unittest.TestCase):
     def test_device_schedule_warning_cancels_when_allowed(self):
         with self.agent.db.connect(write=True) as c:
             self.agent.put(c,"policy",{"day":today(),"daily_seconds":7200,"schedule_policy":{"enabled":True,"windows":[]}})
-        self.advance(5)
+        self.advance(1)
         self.assertEqual(self.control.pending["kind"],"schedule")
-        self.rule(enabled=False)
-        self.advance(40)
+        with self.agent.db.connect(write=True) as c:
+            self.agent.put(c,'policy',{'day':today(),'daily_seconds':7200,'schedule_policy':{}})
+        self.advance(4)
         self.assertEqual(self.locks,[])
         self.assertEqual(self.control.history()[0]["status"],"cancelled")
 

@@ -117,8 +117,9 @@ class TCPHandler(socketserver.BaseRequestHandler):
 
 
 class DNSProxy:
-    def __init__(self, policy, port=5353, upstream=("1.1.1.1", 53)):
+    def __init__(self, policy, port=53, upstream=("1.1.1.1", 53), on_block=None):
         self.policy, self.port, self.upstream = policy, int(port), upstream
+        self.on_block = on_block
         ipaddress.ip_address(upstream[0])
         if upstream[0] in ("127.0.0.1", "::1") and upstream[1] == port and port != 0:
             raise ValueError("DNS upstream cannot point to this listener")
@@ -184,11 +185,13 @@ class DNSProxy:
                     response.set_rcode(dns.rcode.REFUSED)
                 else:
                     name, policy = question.name.to_text().rstrip(".").lower(), self.policy()
-                    action, _ = decision(name, policy)
+                    action, reason = decision(name, policy)
                     target = safe_target(name, policy)
                     if action == "block":
                         response.set_rcode(dns.rcode.NXDOMAIN)
                         self.count("blocked")
+                        if self.on_block:
+                            self.on_block(name, reason, policy.get('actor', 'Phụ huynh'))
                     elif target:
                         # Hide HTTPS/SVCB address hints which could bypass the rewritten A/AAAA.
                         if question.rdtype in (dns.rdatatype.A, dns.rdatatype.AAAA, dns.rdatatype.CNAME):
@@ -207,6 +210,8 @@ class DNSProxy:
                             response = dns.message.make_response(query)
                             response.set_rcode(dns.rcode.NXDOMAIN)
                             self.count("blocked")
+                            if self.on_block:
+                                self.on_block(name, 'alias', policy.get('actor', 'Phụ huynh'))
                         else:
                             self.count("allowed")
         except (OSError, ValueError, dns.exception.DNSException):

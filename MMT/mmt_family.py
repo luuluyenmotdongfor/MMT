@@ -25,7 +25,7 @@ class Preset(RuleModel):
 
 
 class RequestDetails(RuleModel):
-    kind: Literal["time", "app"] = "time"
+    kind: Literal["time", "app", "web"] = "time"
     app_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     minutes: int = Field(ge=1, le=120, strict=True)
     reason: str = Field(min_length=3, max_length=300)

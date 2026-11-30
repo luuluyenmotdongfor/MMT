@@ -27,16 +27,20 @@ class Window(RuleModel):
 class Schedule(RuleModel):
     enabled: bool = Field(default=False, strict=True)
     windows: list[Window] = Field(default_factory=list, max_length=14)
+    matrix: list[str] | None = None  # Monday..Sunday; each string has 48 half-hour cells.
 
     @model_validator(mode="after")
     def nonempty_enabled(self):
-        if self.enabled and not self.windows:
+        if self.matrix is not None and (len(self.matrix) != 7 or any(len(row) != 48 or set(row) - {'0', '1'} for row in self.matrix)):
+            raise ValueError('Lịch phải có 7 hàng × 48 ô, chỉ dùng 0/1.')
+        if self.enabled and not self.windows and not (self.matrix and any('1' in row for row in self.matrix)):
             raise ValueError("Cần ít nhất một khung giờ được phép khi bật lịch.")
         return self
 
 
 class AppRule(RuleModel):
     label: str = Field(min_length=1, max_length=80)
+    process_name: str | None = Field(default=None, pattern=r'^[A-Za-z0-9_.-]{1,80}\.exe$')
     category: Literal["study", "browser", "entertainment", "game", "other"] = "other"
     enabled: bool = Field(default=False, strict=True)
     blocked: bool = Field(default=False, strict=True)
@@ -49,6 +53,8 @@ def allowed_now(schedule, at=None):
         return True
     at = datetime.now(VIETNAM) if at is None else at.astimezone(VIETNAM)
     day, minute = at.weekday(), at.hour*60+at.minute
+    if schedule.get('matrix') is not None:
+        return schedule['matrix'][day][minute // 30] == '1'
     for window in schedule.get("windows", []):
         start, end, days = window["start"], window["end"], window["days"]
         if start < end and day in days and start <= minute < end:

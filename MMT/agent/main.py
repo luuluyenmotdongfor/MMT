@@ -1,4 +1,4 @@
-"""Local child UI and two loops: counter every second, heartbeat every 5 seconds."""
+"""Local child UI: one-second counter and 60-second heartbeat with push wakeups."""
 
 import asyncio
 from contextlib import asynccontextmanager
@@ -37,8 +37,11 @@ async def sync_loop(agent, wake):
         wake.clear()
         if not getattr(agent, 'gate', None) or agent.gate.ready():
             await asyncio.to_thread(agent.sync)
+            bridge = getattr(agent, 'bridge', None)
+            if bridge and bridge.gate.ready():
+                bridge.set_feedback(agent.snapshot()['requests'])
         try:
-            await asyncio.wait_for(wake.wait(), timeout=5)
+            await asyncio.wait_for(wake.wait(), timeout=60)
         except asyncio.TimeoutError:
             pass
 
@@ -77,9 +80,10 @@ async def lifespan(app):
         url,
         mode=mode,
         activity=activity,
-        idle_seconds=int(os.getenv("MMT_IDLE_SECONDS", "60")),
+        idle_seconds=int(os.getenv("MMT_IDLE_SECONDS", "300")),
     )
     app.state.agent.gate = bridge.gate if bridge else None
+    app.state.agent.bridge = bridge
     if mode == "windows":
         from agent.apps import AppTracker
         from agent.windows_apps import WindowsApplications
@@ -98,12 +102,13 @@ async def lifespan(app):
             bridge.request_lock if bridge else lock_workstation)
         if not bridge:
             notice.start()
-        port = int(os.getenv("MMT_DNS_PORT", "5353"))
+        port = int(os.getenv("MMT_DNS_PORT", "53"))
         if port:
             app.state.agent.dns = DNSProxy(
                 (lambda: app.state.agent.web_policy() if bridge.gate.ready() else {}) if bridge else app.state.agent.web_policy,
                 port=port,
                 upstream=(os.getenv("MMT_DNS_UPSTREAM", "1.1.1.1"), 53),
+                on_block=bridge.web_blocked if bridge else None,
             )
             app.state.agent.dns.start()
     app.state.csrf = secrets.token_urlsafe(24)

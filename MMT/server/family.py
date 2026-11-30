@@ -64,9 +64,11 @@ def apply_preset(connection, device_id, age_band, owner_id):
     preset = PRESETS[age_band]
     policy.update(age_band=age_band, group_limits=preset["group_limits"])
     connection.execute(
-        "UPDATE devices SET family_policy=?,daily_seconds=? WHERE id=? AND owner_id=?",
+        "UPDATE devices SET family_policy=?,daily_seconds=?,weekday_seconds=?,weekend_seconds=? WHERE id=? AND owner_id=?",
         (
             encrypt(json.dumps(policy), f"devices:{device_id}:family"),
+            preset["daily_minutes"] * 60,
+            preset["daily_minutes"] * 60,
             preset["daily_minutes"] * 60,
             device_id,
             owner_id,

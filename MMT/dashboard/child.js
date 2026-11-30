@@ -11,7 +11,7 @@ async function refreshChild(){
     $("#child-connection").className=`badge ${s.online?"online":""}`;
     $("#child-connection").textContent=s.paired?(s.online?"● Đã kết nối phụ huynh":"○ Chưa kết nối server"):"Agent sẵn sàng ghép đôi";
     if(s.paired){
-      $("#counter-note").textContent=windows?`Tự đếm trong phiên Windows hiện tại. Sau ${s.idle_threshold} giây không thao tác sẽ tạm dừng; khóa màn hình cũng tạm dừng. Khi bật khóa tự động, con sẽ được nhắc lưu bài 30 giây trước khi khóa màn hình.`:"Bộ đếm demo để thử đồ án. Chỉ tính giờ khi con bấm Bắt đầu; chưa đo ứng dụng hoặc khóa máy Windows.";
+      $("#counter-note").textContent=windows?`Tự đếm trong phiên Windows hiện tại. Sau ${s.idle_threshold} giây không thao tác sẽ tạm dừng; khóa màn hình cũng tạm dừng. Khi bật khóa tự động, con có 60 giây để lưu bài khi hết hạn mức; ngoài lịch cho phép sẽ khóa trong 5 giây.`:"Bộ đếm demo để thử đồ án. Chỉ tính giờ khi con bấm Bắt đầu; chưa đo ứng dụng hoặc khóa máy Windows.";
       $("#child-name").textContent=`${s.family_policy?.child_name||s.name} · ${s.day.split("-").reverse().join("/")}`;
       $("#remaining").textContent=s.quota_suspended?"Hôm nay tự chủ":clock(s.remaining_seconds);
       $("#time-ring").style.setProperty("--progress",`${100*Math.min(1,s.used_seconds/s.limit_seconds)}%`);
@@ -44,7 +44,7 @@ async function refreshChild(){
       $("#acknowledge").textContent=s.transparency?.acknowledged?"Con muốn xem lại và trao đổi thêm":"Con đã đọc và hiểu giải thích";
       $("#activity-log-card").hidden=!windows;
       $("#activity-log").innerHTML=(s.activity_events||[]).map(e=>`<div class="row" style="padding:7px 0"><span class="small-text">${escapeHtml(activityText[e.state]||e.state)}</span><span class="muted small-text">${localTime(e.at)}</span></div>`).join("")||'<p class="muted small-text">Chưa có thay đổi trạng thái.</p>';
-      $("#child-history").innerHTML=s.requests.length?s.requests.map(r=>`<article class="request"><div class="row"><strong>${r.kind==="app"?"Mở ứng dụng trong":"Thêm giờ dùng máy:"} ${r.minutes} phút</strong>${statusBadge(r.status)}</div><p class="small-text">${escapeHtml(r.reason)}</p><span class="muted small-text">${escapeHtml(r.day)}</span></article>`).join(""):'<p class="muted">Lời nhắn và phản hồi của phụ huynh sẽ xuất hiện ở đây.</p>';
+      $("#child-history").innerHTML=s.requests.length?s.requests.map(r=>`<article class="request"><div class="row"><strong>${r.kind==="web"?"Báo trang bị chặn nhầm":r.kind==="app"?`Mở ứng dụng trong ${r.minutes} phút`:`Thêm giờ dùng máy: ${r.minutes} phút`}</strong>${statusBadge(r.status)}</div><p class="small-text">${escapeHtml(r.reason)}</p><span class="muted small-text">${escapeHtml(r.day)}</span></article>`).join(""):'<p class="muted">Lời nhắn và phản hồi của phụ huynh sẽ xuất hiện ở đây.</p>';
     }
   }catch(e){$("#child-connection").className="badge error";$("#child-connection").textContent="Mất kết nối agent";$("#sync-error").textContent=e.message;$("#child-pair-error").textContent=e.message;}
   finally{loading=false;}

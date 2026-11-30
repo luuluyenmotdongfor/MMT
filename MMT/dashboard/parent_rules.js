@@ -47,14 +47,33 @@ function readSchedule(container, enabled){
   return {enabled,windows};
 }
 
+function fillDeviceMatrix(schedule){
+  const rows=schedule?.matrix||Array.from({length:7},(_,day)=>Array.from({length:48},(_,slot)=>{
+    const minute=slot*30;
+    return (schedule?.windows||[]).some(w=>w.start<w.end
+      ? w.days.includes(day)&&minute>=w.start&&minute<w.end
+      : (w.days.includes(day)&&minute>=w.start||w.days.includes((day+6)%7)&&minute<w.end));
+  }).map(Number).join(""));
+  const matrix=$("#device-matrix");
+  matrix.innerHTML=`<div class="matrix-times"><span></span>${Array.from({length:48},(_,i)=>`<span>${i%4===0?minuteText(i*30):""}</span>`).join("")}</div>${rows.map((row,day)=>`<div class="matrix-row"><strong>${dayText[day]}</strong>${[...row].map((bit,slot)=>`<button type="button" class="matrix-cell ${bit==="1"?"selected":""}" data-slot="${day}-${slot}" aria-label="${dayText[day]} ${minuteText(slot*30)}" aria-pressed="${bit==="1"}"></button>`).join("")}</div>`).join("")}`;
+}
+
+function readDeviceMatrix(){
+  const cells=[...$("#device-matrix").querySelectorAll("[data-slot]")];
+  const matrix=Array.from({length:7},()=>Array(48).fill("0"));
+  for(const cell of cells){const [day,slot]=cell.dataset.slot.split("-").map(Number);matrix[day][slot]=cell.classList.contains("selected")?"1":"0";}
+  return {enabled:$("#schedule-enabled").checked,matrix:matrix.map(row=>row.join("")),windows:[]};
+}
+
 document.addEventListener("click",event=>{
   const button=event.target.closest("button");if(!button)return;
   if(button.dataset.addWindow)addWindow($("#"+button.dataset.addWindow));
   if(button.hasAttribute("data-remove-window"))button.closest(".schedule-window").remove();
+  if(button.hasAttribute("data-slot")){button.classList.toggle("selected");button.setAttribute("aria-pressed",String(button.classList.contains("selected")));}
   if(button.dataset.schedule){
     const device=overview.devices.find(d=>d.id===button.dataset.schedule);scheduleDevice=device.id;
     $("#schedule-device").textContent=device.name;$("#schedule-enabled").checked=!!device.schedule_policy?.enabled;
-    $("#schedule-error").textContent="";fillWindows($("#device-windows"),device.schedule_policy);$("#schedule-dialog").showModal();
+    $("#schedule-error").textContent="";fillDeviceMatrix(device.schedule_policy);$("#schedule-dialog").showModal();
   }
   if(button.dataset.appRule){
     const app=overview.applications.find(a=>a.app_id===button.dataset.appRule&&a.device_id===button.dataset.device);appEditing=app;
@@ -70,7 +89,7 @@ document.addEventListener("click",event=>{
 
 $("#schedule-form").addEventListener("submit",async event=>{
   event.preventDefault();event.submitter.disabled=true;$("#schedule-error").textContent="";
-  try{const schedule=readSchedule($("#device-windows"),$("#schedule-enabled").checked);await api(`/api/parent/devices/${scheduleDevice}/schedule`,"PUT",schedule);$("#schedule-dialog").close();toast("Đã lưu lịch dùng máy; agent nhận sau nhịp đồng bộ.");await refresh();}
+  try{const schedule=readDeviceMatrix();if(schedule.enabled&&!schedule.matrix.some(row=>row.includes("1")))throw new Error("Chọn ít nhất một ô được phép.");await api(`/api/parent/devices/${scheduleDevice}/schedule`,"PUT",schedule);$("#schedule-dialog").close();toast("Đã lưu lịch dùng máy; agent nhận sau nhịp đồng bộ.");await refresh();}
   catch(error){$("#schedule-error").textContent=error.message;}finally{event.submitter.disabled=false;}
 });
 $("#app-rule-form").addEventListener("submit",async event=>{
