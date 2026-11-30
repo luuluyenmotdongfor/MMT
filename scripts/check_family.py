@@ -184,7 +184,7 @@ def run(lab):
         flush=True,
     )
 
-    old = (date.fromisoformat(today()) - timedelta(days=30)).isoformat()
+    old = (date.fromisoformat(today()) - timedelta(days=90)).isoformat()
     p.call(
         "/api/agent/heartbeat",
         "POST",
@@ -208,7 +208,7 @@ def run(lab):
         == "An <fixture>"
     )
     print(
-        "PASS 30-calendar-day boundary, startup cleanup and preserved policy/identity after server restart",
+        "PASS 90-calendar-day boundary, startup cleanup and preserved policy/identity after server restart",
         flush=True,
     )
 

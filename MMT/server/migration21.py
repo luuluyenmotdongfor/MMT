@@ -60,6 +60,10 @@ CREATE TABLE IF NOT EXISTS audit_logs (
  actor TEXT NOT NULL, role TEXT NOT NULL, timestamp REAL NOT NULL, ip_address TEXT NOT NULL,
  action TEXT NOT NULL, old_value TEXT NOT NULL, new_value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS erase_jobs (
+ device_id TEXT PRIMARY KEY REFERENCES devices(id), generation INTEGER NOT NULL,
+ created REAL NOT NULL, ack_at REAL
+);
 """
 
 

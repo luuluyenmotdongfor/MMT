@@ -1,4 +1,4 @@
-"""Local child UI and two loops: counter every second, heartbeat every 5 seconds."""
+"""Local child UI: one-second counter and 60-second heartbeat with push wakeups."""
 
 import asyncio
 from contextlib import asynccontextmanager
@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from agent.core import Agent, AgentError
+from agent.local_store import agent_db_path, prepare_store
 from mmt_common import ROOT
 from server.security import same_origin
 from mmt_family import RequestDetails
@@ -23,6 +24,9 @@ from mmt_retention import cleanup, loop as retention_loop
 async def counter_loop(agent):
     while True:
         await asyncio.sleep(1)
+        if getattr(agent, 'gate', None) and not agent.gate.ready():
+            await asyncio.to_thread(agent.fail_stop)
+            continue
         await asyncio.to_thread(agent.tick)
         if agent.enforcer:
             await asyncio.to_thread(agent.enforcer.step)
@@ -31,9 +35,21 @@ async def counter_loop(agent):
 async def sync_loop(agent, wake):
     while True:
         wake.clear()
-        await asyncio.to_thread(agent.sync)
+        if agent.mode == 'windows' and agent.snapshot()['paired'] and (not getattr(agent, 'gate', None) or agent.gate.ready()):
+            from agent.dns_guard import check_dns
+            warning = await asyncio.to_thread(check_dns)
+            if warning and warning != getattr(agent, 'dns_warning', ''):
+                with agent.db.connect(write=True) as c:
+                    c.execute('INSERT INTO activity_events(at,state) VALUES(?,?)',
+                              (__import__('time').time(), 'dns_config_changed'))
+            agent.dns_warning = warning
+        if not getattr(agent, 'gate', None) or agent.gate.ready():
+            await asyncio.to_thread(agent.sync)
+            bridge = getattr(agent, 'bridge', None)
+            if bridge and bridge.gate.ready():
+                bridge.set_feedback(agent.snapshot()['requests'])
         try:
-            await asyncio.wait_for(wake.wait(), timeout=5)
+            await asyncio.wait_for(wake.wait(), timeout=60)
         except asyncio.TimeoutError:
             pass
 
@@ -56,13 +72,27 @@ async def lifespan(app):
     ):
         raise ValueError("Use HTTPS for a remote server; HTTP is limited to loopback.")
     mode = os.getenv("MMT_ACTIVITY_MODE", "demo")
-    database_name = "agent-windows.sqlite3" if mode == "windows" else "agent.sqlite3"
+    bridge = getattr(app.state, 'bridge', None)
+    if mode == 'windows' and os.name == 'nt' and bridge is None:
+        raise RuntimeError('Windows agent cần chạy qua Service và Tray, không chạy user-session cũ.')
+    if bridge:
+        from agent.service_runtime import RemoteActivity
+        activity = RemoteActivity(bridge)
+    else:
+        activity = None
+    path = agent_db_path(mode)
+    if bridge:
+        prepare_store(path)
     app.state.agent = Agent(
-        os.getenv("MMT_AGENT_DB", ROOT / "data" / database_name),
+        path,
         url,
         mode=mode,
-        idle_seconds=int(os.getenv("MMT_IDLE_SECONDS", "60")),
+        activity=activity,
+        idle_seconds=int(os.getenv("MMT_IDLE_SECONDS", "300")),
     )
+    app.state.agent.gate = bridge.gate if bridge else None
+    app.state.agent.bridge = bridge
+    app.state.agent.dns_warning = ''
     if mode == "windows":
         from agent.apps import AppTracker
         from agent.windows_apps import WindowsApplications
@@ -71,16 +101,28 @@ async def lifespan(app):
         from agent.windows_control import lock_workstation
         from agent.dns_proxy import DNSProxy
 
-        notice = DesktopNotice()
-        app.state.agent.apps = AppTracker(app.state.agent, WindowsApplications())
-        app.state.agent.enforcer = Enforcer(app.state.agent, notice, lock_workstation)
-        notice.start()
-        port = int(os.getenv("MMT_DNS_PORT", "5353"))
+        if bridge:
+            from agent.service_runtime import RemoteNotice, RemoteApplications
+            notice, provider = RemoteNotice(bridge), RemoteApplications(bridge)
+        else:
+            notice, provider = DesktopNotice(), WindowsApplications()
+        app.state.agent.apps = AppTracker(app.state.agent, provider)
+        app.state.agent.enforcer = Enforcer(app.state.agent, notice,
+            bridge.request_lock if bridge else lock_workstation)
+        if not bridge:
+            notice.start()
+        port = int(os.getenv("MMT_DNS_PORT", "53"))
         if port:
+            def blocked(domain, reason, actor):
+                app.state.agent.add_event('blocked_domain', domain)
+                if bridge:
+                    bridge.web_blocked(domain, reason, actor)
             app.state.agent.dns = DNSProxy(
-                app.state.agent.web_policy,
+                (lambda: app.state.agent.web_policy() if bridge.gate.ready() else {}) if bridge else app.state.agent.web_policy,
                 port=port,
                 upstream=(os.getenv("MMT_DNS_UPSTREAM", "1.1.1.1"), 53),
+                on_block=blocked,
+                on_query=lambda domain: app.state.agent.add_event('domain_query',domain),
             )
             app.state.agent.dns.start()
     app.state.csrf = secrets.token_urlsafe(24)
@@ -149,6 +191,10 @@ class Acknowledgement(BaseModel):
     acknowledged: bool = Field(strict=True)
 
 
+class UninstallPassword(BaseModel):
+    password: str = Field(min_length=1,max_length=128)
+
+
 @app.exception_handler(AgentError)
 async def agent_error(request, error):
     from fastapi.responses import JSONResponse
@@ -191,6 +237,19 @@ def request_time(body: ExtraTime, request: Request):
 def acknowledge(body: Acknowledgement, request: Request):
     request.app.state.agent.acknowledge(body.acknowledged)
     return {"ok": True}
+
+
+@app.post('/api/uninstall/authorize', dependencies=[Depends(protected)])
+def local_uninstall(body: UninstallPassword, request: Request):
+    request.app.state.agent.authorize_uninstall(body.password)
+    return {'ok':True,'next':'Run scripts/uninstall_authorized.py as Administrator within 10 minutes.'}
+
+
+@app.get('/api/uninstall/status')
+def uninstall_status(request: Request):
+    agent=request.app.state.agent
+    with agent.db.connect() as c:
+        return {'authorized':agent.get(c,'uninstall_authorized_until',0)>__import__('time').time()}
 
 
 @app.post("/api/control/defer", dependencies=[Depends(protected)])

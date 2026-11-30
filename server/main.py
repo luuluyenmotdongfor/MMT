@@ -13,7 +13,7 @@ import sqlite3
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from mmt_common import ROOT, digest, today
@@ -32,6 +32,8 @@ from ogk_crypto import encrypt
 from ogk_events import app_name
 from server.audit import context as audit_context, decode as decode_audit
 from server.security_routes import router as security_router
+from server.erasure import require_ack
+from server import reports
 
 COOKIE = "mmt_parent"
 limiter = RateLimit()
@@ -115,7 +117,11 @@ async def agent_socket(websocket: WebSocket):
         with websocket.app.state.db.connect() as c:
             return access_device(c, token) is not None
 
-    await serve_push(websocket, row["id"], websocket.app.state.push, authorized)
+    def on_ack(command_id, ok):
+        with websocket.app.state.db.connect(write=True) as c:
+            control.acknowledge_urgent(c, row['id'], command_id, ok)
+
+    await serve_push(websocket, row["id"], websocket.app.state.push, authorized, on_ack)
 
 
 def db(request: Request):
@@ -130,7 +136,15 @@ class Body(BaseModel):
 
 
 class Policy(Body):
-    daily_minutes: int = Field(ge=1, le=1440, strict=True)
+    daily_minutes: int | None = Field(default=None, ge=1, le=1440, strict=True)
+    weekday_minutes: int | None = Field(default=None, ge=1, le=1440, strict=True)
+    weekend_minutes: int | None = Field(default=None, ge=1, le=1440, strict=True)
+
+    @model_validator(mode='after')
+    def at_least_one(self):
+        if all(value is None for value in (self.daily_minutes,self.weekday_minutes,self.weekend_minutes)):
+            raise ValueError('Cần hạn mức ngày thường/cuối tuần hoặc hạn mức chung.')
+        return self
 
 
 class Usage(Body):
@@ -144,6 +158,10 @@ class ControlPolicy(Body):
 
 class LockCommand(Body):
     id: UUID
+
+
+class UrgentCommand(LockCommand):
+    action: Literal['lock', 'unlock', 'add_time']
 
 
 class ExceptionCommand(LockCommand):
@@ -186,6 +204,8 @@ class AppUsage(Usage):
 
 
 class Heartbeat(Body):
+    policy_version: int | None = Field(default=None, ge=0, strict=True)
+    client_time: datetime | None = None
     usage: list[Usage] = Field(default_factory=list, max_length=30)
     activity_state: Literal[
         "unknown",
@@ -209,7 +229,7 @@ class Heartbeat(Body):
     applications: list[Application] = Field(default_factory=list, max_length=100)
     app_usage: list[AppUsage] = Field(default_factory=list, max_length=3000)
     dns_running: bool = Field(default=False, strict=True)
-    dns_port: int = Field(default=5353, ge=0, le=65535, strict=True)
+    dns_port: int = Field(default=53, ge=0, le=65535, strict=True)
     dns_error: str = Field(default="", max_length=180)
     transparency: Transparency | None = None
 
@@ -221,13 +241,14 @@ class TimeRequest(RequestDetails):
 
 class Decision(Body):
     approved: bool = Field(strict=True)
+    feedback: str = Field(default='', max_length=500)
 
 
 def valid_day(day):
     current = date.fromisoformat(today())
-    if not current - timedelta(days=29) <= day <= current:
+    if not current - timedelta(days=89) <= day <= current:
         raise HTTPException(
-            422, "Ngày phải nằm trong 30 ngày gần đây và không ở tương lai."
+            422, "Ngày phải nằm trong 90 ngày gần đây và không ở tương lai."
         )
 
 
@@ -292,7 +313,7 @@ def overview(request: Request, session=Depends(parent)):
                     row["last_seen"] and time.time() - row["last_seen"] >= 72 * 3600
                 ),
                 last_seen=row["last_seen"],
-                online=bool(row["last_seen"] and time.time() - row["last_seen"] < 15),
+                online=bool(row["last_seen"] and time.time() - row["last_seen"] < 125),
             )
             devices.append(snapshot)
         requests = [
@@ -315,6 +336,7 @@ def overview(request: Request, session=Depends(parent)):
         r["name"] = read_text(r["name"], f"devices:{r['device_id']}:name")
         if "reason" in r:
             r["reason"] = read_text(r["reason"], f"requests:{r['id']}:reason")
+            r['feedback'] = read_text(r['feedback'], f"requests:{r['id']}:feedback") if r.get('feedback') else ''
     week = []
     for i in range(7):
         day = (date.fromisoformat(start) + timedelta(days=i)).isoformat()
@@ -373,6 +395,8 @@ def update_policy_field(
         "web_policy",
         "lock_on_limit",
         "daily_seconds",
+        "weekday_seconds",
+        "weekend_seconds",
     ):
         raise ValueError("Unsupported policy field")
     row = own_device(connection, device_id, owner_id)
@@ -402,11 +426,11 @@ def set_schedule(
             device_id,
             session["id"],
             "schedule_policy",
-            body.model_dump_json(),
+            body.model_dump_json(exclude_none=True),
             "schedule_changed",
             True,
         )
-    return body.model_dump()
+    return body.model_dump(exclude_none=True)
 
 
 @app.put("/api/parent/devices/{device_id}/apps/{app_id}", tags=["Parent"])
@@ -427,13 +451,15 @@ def set_app_rule(
 def set_web_policy(
     device_id: str, body: WebPolicy, request: Request, session=Depends(parent)
 ):
+    payload = body.model_dump()
+    payload['actor'] = 'Phụ huynh'
     with db(request).connect(write=True) as connection:
         update_policy_field(
             connection,
             device_id,
             session["id"],
             "web_policy",
-            body.model_dump_json(),
+            json.dumps(payload),
             "web_policy",
             True,
         )
@@ -491,6 +517,42 @@ def lock_command(
         return control.create(connection, device_id, str(body.id), session["id"])
 
 
+@app.post('/api/parent/devices/{device_id}/urgent', tags=['Parent'])
+def urgent_command(device_id: str, body: UrgentCommand, request: Request, session=Depends(parent)):
+    hub = request.app.state.push
+    if not hub.events.get(device_id):
+        raise HTTPException(409, 'Thiết bị chưa kết nối WebSocket để nhận lệnh khẩn.')
+    with db(request).connect(write=True) as connection:
+        row = own_device(connection, device_id, session['id'])
+        if row['measurement_mode'] != 'windows' or not row['last_seen'] or time.time()-row['last_seen']>125:
+            raise HTTPException(409, 'Tray hoặc thiết bị Windows chưa trực tuyến.')
+        old = connection.execute('SELECT action,status FROM commands WHERE id=? AND device_id=?',
+                                 (str(body.id),device_id)).fetchone()
+        if old:
+            if old['action'] != body.action:
+                raise HTTPException(409, 'Mã lệnh đã dùng cho hành động khác.')
+            return {'id':str(body.id),'action':old['action'],'status':old['status']}
+        now=time.time()
+        connection.execute("INSERT INTO commands(id,device_id,status,created,expires,updated,detail,action) VALUES(?,?,?,?,?,?,?,?)",
+                           (str(body.id),device_id,'queued',now,now+10,now,'Chờ xác nhận WebSocket.',body.action))
+        if body.action == 'add_time':
+            connection.execute('INSERT INTO allowances VALUES(?,?,?) ON CONFLICT(device_id,day) DO UPDATE SET seconds=MIN(86400,allowances.seconds+900)',
+                               (device_id,today(),900))
+            bump(connection,device_id,session['id'])
+        elif body.action == 'unlock':
+            existing=json.loads(row['exception_policy'])
+            existing['break_until']=now+900
+            existing['day']=today()
+            connection.execute('UPDATE devices SET exception_policy=? WHERE id=? AND owner_id=?',
+                               (json.dumps(existing),device_id,session['id']))
+            bump(connection,device_id,session['id'])
+        control.audit(connection,device_id,'urgent_'+body.action,old_value={},
+                      new_value={'command_id':str(body.id),'action':body.action})
+    if not hub.urgent(device_id,{'id':str(body.id),'action':body.action}):
+        raise HTTPException(409,'WebSocket vừa ngắt; lệnh được lưu để kiểm tra lại.')
+    return {'id':str(body.id),'action':body.action,'status':'queued'}
+
+
 @app.post("/api/parent/commands/{command_id}/cancel", tags=["Parent"])
 def cancel_command(command_id: str, request: Request, session=Depends(parent)):
     with db(request).connect(write=True) as connection:
@@ -500,14 +562,15 @@ def cancel_command(command_id: str, request: Request, session=Depends(parent)):
 @app.put("/api/parent/devices/{device_id}/policy", tags=["Parent"])
 def set_policy(device_id: str, body: Policy, request: Request, session=Depends(parent)):
     with db(request).connect(write=True) as connection:
-        update_policy_field(
-            connection,
-            device_id,
-            session["id"],
-            "daily_seconds",
-            body.daily_minutes * 60,
-            "daily_quota",
-        )
+        row = own_device(connection, device_id, session['id'])
+        weekday = (body.weekday_minutes or body.daily_minutes) * 60 if (body.weekday_minutes or body.daily_minutes) else row['weekday_seconds']
+        weekend = (body.weekend_minutes or body.daily_minutes) * 60 if (body.weekend_minutes or body.daily_minutes) else row['weekend_seconds']
+        connection.execute('UPDATE devices SET daily_seconds=?,weekday_seconds=?,weekend_seconds=? WHERE id=? AND owner_id=?',
+                           (weekday,weekday,weekend,device_id,session['id']))
+        bump(connection,device_id,session['id'])
+        control.audit(connection,device_id,'daily_quota',
+                      old_value={'daily_seconds':row['daily_seconds'],'weekday_seconds':row['weekday_seconds'],'weekend_seconds':row['weekend_seconds']},
+                      new_value={'daily_seconds':weekday,'weekday_seconds':weekday,'weekend_seconds':weekend})
         return policy_snapshot(connection, device_id, session["id"])
 
 
@@ -526,12 +589,13 @@ def decide(request_id: str, body: Decision, request: Request, session=Depends(pa
         if row["status"] != "pending" or row["day"] != today():
             raise HTTPException(409, "Yêu cầu đã được xử lý hoặc đã hết ngày.")
         connection.execute(
-            "UPDATE requests SET status=?,decided=? WHERE id=? AND device_id IN (SELECT id FROM devices WHERE owner_id=?)",
-            (status, time.time(), request_id, session["id"]),
+            "UPDATE requests SET status=?,decided=?,feedback=? WHERE id=? AND device_id IN (SELECT id FROM devices WHERE owner_id=?)",
+            (status, time.time(), encrypt(body.feedback, f'requests:{request_id}:feedback') if body.feedback else None,
+             request_id, session["id"]),
         )
         if body.approved and row["kind"] == "app":
             family.grant_app(connection, row)
-        elif body.approved:
+        elif body.approved and row['kind'] == 'time':
             connection.execute(
                 """INSERT INTO allowances VALUES(?,?,?) ON CONFLICT(device_id,day)
                 DO UPDATE SET seconds=MIN(86400,allowances.seconds+excluded.seconds)""",
@@ -543,7 +607,7 @@ def decide(request_id: str, body: Decision, request: Request, session=Depends(pa
             row["device_id"],
             "request_" + status,
             old_value={"status": row["status"], "request_id": request_id},
-            new_value={"status": status, "request_id": request_id},
+            new_value={"status": status, "request_id": request_id, "feedback": body.feedback},
         )
     return {"status": status}
 
@@ -559,6 +623,7 @@ def heartbeat(body: Heartbeat, request: Request, agent=Depends(device)):
     if agent["measurement_mode"] != "windows" and (body.applications or body.app_usage):
         raise HTTPException(409, "Hồ sơ demo không gửi dữ liệu ứng dụng Windows.")
     with db(request).connect(write=True) as connection:
+        require_ack(connection, agent['id'])
         expire_requests(connection)
         apps.ingest(connection, agent["id"], body.applications, body.app_usage)
         if body.transparency is not None:
@@ -611,24 +676,48 @@ def heartbeat(body: Heartbeat, request: Request, agent=Depends(device)):
         requests = [
             dict(row)
             for row in connection.execute(
-                "SELECT id,day,minutes,reason,status,kind,app_id FROM requests WHERE device_id=? ORDER BY created DESC LIMIT 100",
+                "SELECT id,day,minutes,reason,status,kind,app_id,feedback FROM requests WHERE device_id=? ORDER BY created DESC LIMIT 100",
                 (agent["id"],),
             )
         ]
         for r in requests:
             r["reason"] = read_text(r["reason"], f"requests:{r['id']}:reason")
+            r['feedback'] = read_text(r['feedback'], f"requests:{r['id']}:feedback") if r['feedback'] else ''
+        latest = connection.execute('SELECT policy_version FROM devices WHERE id=? AND owner_id=?', (agent['id'],agent['owner_id'])).fetchone()[0]
+        issued = connection.execute('SELECT changed_at FROM policy_revisions WHERE device_id=? AND version=?',
+                                    (agent['id'],latest)).fetchone()
+        # A long-lived online agent still needs a fresh signed 72h policy. Advance
+        # the version daily so its next heartbeat fetches and verifies a new lease.
+        if not issued or time.time()-issued[0] >= 86400:
+            latest = bump(connection,agent['id'],agent['owner_id'])
+        used_row = connection.execute('SELECT seconds FROM usage WHERE device_id=? AND day=?', (agent['id'],today())).fetchone()
         return {
-            "policy": policy_snapshot(connection, agent["id"], agent["owner_id"]),
+            **({'policy': policy_snapshot(connection,agent['id'],agent['owner_id'])} if body.policy_version is None else {}),
+            'policy_version': latest,
+            'used_seconds': used_row[0] if used_row else 0,
             "requests": requests,
             "commands": control.for_device(connection, agent["id"]),
             "server_time": datetime.now(timezone.utc),
+            'child_report': reports.summary(connection,agent['owner_id'],agent['child_id']),
+            'child_audit': [
+                {**{k:v for k,v in decode_audit(r).items() if k != 'ip_address'},'ip_address':'hidden-for-child'}
+                for r in connection.execute('SELECT * FROM audit_logs WHERE owner_id=? AND child_id=? ORDER BY id DESC LIMIT 30',
+                                            (agent['owner_id'],agent['child_id']))
+            ],
         }
+
+
+@app.get('/api/agent/policy', tags=['Agent'])
+def get_agent_policy(request: Request, agent=Depends(device)):
+    with db(request).connect() as connection:
+        return policy_snapshot(connection, agent['id'], agent['owner_id'])
 
 
 @app.post("/api/agent/requests", tags=["Agent"])
 def request_time(body: TimeRequest, request: Request, agent=Depends(device)):
     valid_day(body.day)
     with db(request).connect(write=True) as connection:
+        require_ack(connection, agent['id'])
         existing = connection.execute(
             "SELECT * FROM requests WHERE id=? AND device_id=?",
             (str(body.id), agent["id"]),

@@ -45,5 +45,6 @@ const dayText = ["T2","T3","T4","T5","T6","T7","CN"];
 const minuteText = n => `${String(Math.floor(n/60)).padStart(2,"0")}:${String(n%60).padStart(2,"0")}`;
 function scheduleText(schedule){
  if(!schedule?.enabled)return "Chưa giới hạn khung giờ";
+ if(schedule.matrix){const n=schedule.matrix.reduce((sum,row)=>sum+[...row].filter(bit=>bit==="1").length,0);return `${n} ô được phép · 30 phút/ô (7×48)`;}
  return (schedule.windows||[]).map(w=>`${w.days.map(d=>dayText[d]).join(", ")} · ${w.start===0&&w.end===1440?"Cả ngày":`${minuteText(w.start)}–${minuteText(w.end)}${w.start>w.end?" (qua đêm)":""}`}`).join("; ");
 }

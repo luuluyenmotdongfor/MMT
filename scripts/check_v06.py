@@ -1,6 +1,7 @@
 """End-to-end TLS, WebSocket and DNS policy checks using temporary local services."""
 
 import asyncio
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,8 @@ import ssl
 import subprocess
 import sys
 import tempfile
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
 from urllib.request import (
     HTTPSHandler,
     HTTPCookieProcessor,
@@ -43,6 +46,9 @@ class SecureLab(Lab):
             self.directory / "tls", "192.168.1.20"
         )
         self.context = ssl.create_default_context(cafile=str(self.ca))
+        self.environment['MMT_SERVER_CERT_SHA256'] = hashlib.sha256(
+            x509.load_pem_x509_certificate(self.cert.read_bytes()).public_bytes(serialization.Encoding.DER)).hexdigest()
+        os.environ['MMT_SERVER_CERT_SHA256'] = self.environment['MMT_SERVER_CERT_SHA256']
         self.parent = Client(f"https://127.0.0.1:{self.server_port}")
         self.parent.opener = build_opener(
             ProxyHandler({}),

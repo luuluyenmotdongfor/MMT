@@ -48,7 +48,7 @@ def create(connection, device_id, command_id, owner_id):
         device["measurement_mode"] != "windows"
         or not device["control_ready"]
         or not device["last_seen"]
-        or time.time() - device["last_seen"] >= 15
+        or time.time() - device["last_seen"] >= 125
     ):
         raise HTTPException(
             409, "Agent Windows chưa sẵn sàng nhận lệnh. Kiểm tra trạng thái thiết bị."
@@ -61,7 +61,7 @@ def create(connection, device_id, command_id, owner_id):
     now = time.time()
     try:
         connection.execute(
-            "INSERT INTO commands VALUES(?,?,?,?,?,?,?)",
+            "INSERT INTO commands(id,device_id,status,created,expires,updated,detail) VALUES(?,?,?,?,?,?,?)",
             (
                 command_id,
                 device_id,
@@ -154,7 +154,19 @@ def for_device(connection, device_id):
     return [
         dict(row)
         for row in connection.execute(
-            "SELECT * FROM commands WHERE device_id=? ORDER BY created DESC LIMIT 20",
+            "SELECT * FROM commands WHERE device_id=? AND action='lock' ORDER BY created DESC LIMIT 20",
             (device_id,),
         )
     ]
+
+
+def acknowledge_urgent(connection, device_id, command_id, ok):
+    row = connection.execute("SELECT status,action FROM commands WHERE id=? AND device_id=?", (command_id,device_id)).fetchone()
+    if not row or row['status'] not in ('queued','requested'):
+        return False
+    status = 'requested' if ok else 'failed'
+    connection.execute("UPDATE commands SET status=?,detail=?,updated=? WHERE id=? AND device_id=?",
+                       (status,'Tray đã nhận lệnh.' if ok else 'Tray từ chối hoặc mất kết nối.',time.time(),command_id,device_id))
+    audit(connection,device_id,'urgent_'+row['action']+'_'+status,
+          old_value={'status':row['status']},new_value={'status':status,'command_id':command_id})
+    return True

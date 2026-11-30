@@ -69,9 +69,9 @@ def main():
         command('sc.exe', 'failureflag', NAME, '1')
         command('sc.exe', 'start', NAME)
     elif args.action == 'uninstall':
-        subprocess.run(['sc.exe', 'stop', NAME], check=False)
-        from agent.install_store import installed_root
-        command(str(installed_root() / '.venv/Scripts/python.exe'), '-m', 'agent.service', 'remove')
+        sys.path.insert(0, str(ROOT))
+        from scripts.uninstall_authorized import main as lawful_uninstall
+        lawful_uninstall()
     else:
         command('sc.exe', args.action, NAME)
 

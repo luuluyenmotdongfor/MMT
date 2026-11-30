@@ -1,6 +1,6 @@
-# Gap Analysis — sau Chặng 2.3
+# Gap Analysis — sau Chặng 2.4 + bộ test Giai đoạn 3
 
-Ngày cập nhật: 30/11/2026. **Chặng 2.3 đã triển khai; dừng chờ duyệt 2.4.** Kiểm toán gốc: [GAP_ANALYSIS_PHASE1.md](GAP_ANALYSIS_PHASE1.md). Báo cáo nghiệm thu, migration và giới hạn: [PHASE_2_1.md](PHASE_2_1.md). Nguồn: `DoAn_UD_QL_SD_PC_TreEm.docx` (mục 2, 4, 5, 6, 8), nền commit `14b7a41` của repo MMT cùng các thay đổi cục bộ 0.7.0; chưa push GitHub. Chưa chạy tác vụ native trên Windows. Mã hiện dùng nhãn **MMT / Đồng Hành**; OGK trong đặc tả là tên kiến trúc đích.
+Ngày cập nhật: 30/11/2026. **Chặng 2.4 và bộ test M3/M4 đã triển khai; chưa đo M4 trên Windows thật.** Kiểm toán gốc: [GAP_ANALYSIS_PHASE1.md](GAP_ANALYSIS_PHASE1.md). Báo cáo nghiệm thu, migration và giới hạn: [PHASE_2_1.md](PHASE_2_1.md). Nguồn: `DoAn_UD_QL_SD_PC_TreEm.docx` (mục 2, 4, 5, 6, 8), nhánh `feat/ogk-upgrade` commit `569986c` và các thay đổi chặng 2.4 cục bộ; chưa push các thay đổi này. Chưa chạy tác vụ native trên Windows. Mã hiện dùng nhãn **MMT / Đồng Hành**; OGK trong đặc tả là tên kiến trúc đích.
 
 **Quy ước:** **[Đạt]** = mã hiện thực đúng ý chính, không đồng nghĩa đã chứng minh chỉ tiêu hiệu năng trên Windows; **[Thiếu]** = chưa có; **[Chưa chuẩn]** = có một phần nhưng không đạt nghiệm thu; **[Vi phạm nguyên tắc]** = hành vi hiện tại mâu thuẫn NT1–NT6 hoặc danh mục cấm. Một hàng có thể gộp các điều kiện liên quan nhưng ghi rõ phần đạt và chưa đạt. Đường dẫn là bằng chứng trực tiếp trong repo, không lấy phần trăm 79/100 của rubric cũ làm kết quả cho đặc tả mới.
 
@@ -16,7 +16,7 @@ Ngày cập nhật: 30/11/2026. **Chặng 2.3 đã triển khai; dừng chờ du
 | Fingerprint, server cấp device_id và access/refresh token; bằng chứng đồng ý | **[Đạt]** | **Nền 2.1:** server cấp ID/access 900s/refresh xoay vòng; fingerprint là định danh ngẫu nhiên của cài đặt, không hardware serial. Consent receipt lưu phạm vi, hai mốc đồng ý, phiên bản thông báo và căn cứ pháp lý. Quyền giám hộ/tuổi mới là tự khai, không tuyên bố đã xác minh pháp lý ngoài đời. |
 | Heartbeat 60 giây, gửi policy_version và giờ server | **[Đạt]** | `agent/main.py` nhịp 60s, gửi trạng thái/usage/version/giờ máy; `server/main.py` trả version/giờ server. `agent/core.py` chỉ GET policy khi version lệch và verify HMAC trước ghi; `agent/clock_guard.py` neo monotonic; server tăng version mỗi 24h để gia hạn lease HMAC 72h khi online. |
 | WebSocket lệnh khẩn dưới 5 giây | **[Chưa chuẩn]** | `server/push.py`, `agent/push.py`, `agent/enforcement.py`: lock trực tiếp không đợi 30s, add_time/unlock 15 phút + ACK; HTTPS/WSS integration xác nhận <5s. Windows native/latency M4 còn phải đo; mở khóa là cho dùng lại theo policy, không cưỡng bức mở khóa phiên OS. |
-| Offline queue, idempotency_key cho **event**, không đếm đôi | **[Chưa chuẩn]** | **2.1:** `events` + `POST /api/agent/events/batch`, UNIQUE(device_id,idempotency_key), retry cùng nội dung trả duplicate; khác nội dung 409 và rollback cả batch. Queue/phát sinh đủ 9 loại event tại agent chưa nối vào bộ thu thập, chưa nối trong chặng 2.3; cần hoàn thiện trong 2.4; outbox legacy/MAX usage giữ hoạt động. |
+| Offline queue, idempotency_key cho **event**, không đếm đôi | **[Đạt]** | `agent/core.py:event_outbox` mã hóa 7 trường đã validate; `POST /api/agent/events/batch` ACK từng UUID, retry không đếm đôi. Collector sinh đủ 9 type trong các luồng app/DNS/quota/lock/request/grant; không thu URL/path/title. Giới hạn gửi 200 event mỗi batch, backlog lâu ngày cần giám sát. |
 | Chính sách hết hạn sau N ngày offline | **[Đạt]** | Policy HMAC hết hạn 72h; `agent/clock_guard.py` chống lùi giờ sau heartbeat, `agent/core.py` fail-open quota/chặn, dashboard và child thấy cảnh báo. Tray mất thì fail-stop; ngoại lệ DNS NT6 đứng trên mọi policy. Reboot offline làm policy fail-open cho đến khi có giờ server tin cậy. |
 
 ## F1 — Thời gian
@@ -39,21 +39,21 @@ Ngày cập nhật: 30/11/2026. **Chặng 2.3 đã triển khai; dừng chờ du
 | DNS `127.0.0.1:53`, domain + subdomain | **[Chưa chuẩn]** | `agent/dns_proxy.py`, `agent/main.py`: UDP/TCP 127.0.0.1:53, env port cho test; suffix chặn cả subdomain, IPC đẩy notice. Chưa tự cấu hình adapter DNS Windows hoặc ngăn browser DoH, nên chưa bảo đảm mọi truy vấn OS đi qua proxy. |
 | 6 nhóm, ≥200 tên miền an toàn, default 6–11 tuổi | **[Đạt]** | `mmt_web.py` đúng 6 nhóm, 240 hostname trung tính `.example`, default web policy cho 6–11 tuổi; không có miền người lớn/độc hại thật. Dataset mô phỏng để demo/test, không thể đại diện phân loại Internet thực. |
 | SafeSearch DNS | **[Chưa chuẩn]** | Default policy 6–11 bật SafeSearch, DNS rewrites Google/Bing/DuckDuckGo. Chưa tự cấu hình adapter OS/DoH, nên không thể bảo đảm cưỡng chế ở browser dùng DNS riêng. |
-| Nên có DoH endpoint + canary NXDOMAIN | **[Thiếu]** | Không có chính sách DoH/canary; proxy hiện không nhìn thấy truy vấn vượt DNS OS/VPN. |
-| Nên có phát hiện/ngăn đổi DNS thủ công | **[Thiếu]** | `agent/dns_proxy.py` ghi rõ không đổi DNS OS. Đề xuất phát hiện cấu hình lệch, trình bày giới hạn quyền admin và phương án khôi phục; không tự sửa âm thầm. |
+| Nên có DoH endpoint + canary NXDOMAIN | **[Chưa chuẩn]** | `mmt_web.py` trả block/NXDOMAIN canary `use-application-dns.net` và 5 endpoint DoH phổ biến nếu truy vấn đi qua proxy. Browser dùng DoH trực tiếp, VPN hoặc IP resolver vẫn có thể vượt; chưa có WFP/firewall. |
+| Nên có phát hiện/ngăn đổi DNS thủ công | **[Chưa chuẩn]** | `agent/dns_guard.py` đọc cấu hình IPv4 adapter Windows mỗi sync, ghi cảnh báo và báo server/trẻ khi khác 127.0.0.1. Không tự sửa adapter, chưa kiểm tra IPv6/VPN native. |
 | Tính minh bạch khi chặn web (NT4) | **[Đạt]** | NXDOMAIN đồng thời gọi `Bridge.web_blocked` để Tray hiển thị eTLD+1, lý do, actor và nút báo chặn nhầm; test IPC/DNS. Điều kiện: truy vấn phải đi qua proxy và Tray icon hiện; cần nghiệm thu Windows native. |
 
 ## F3 — Báo cáo và minh bạch
 
 | Yêu cầu | Trạng thái | Bằng chứng và việc cần làm |
 |---|---|---|
-| Event **chỉ** `ts, device_id, child_id, type, subject, duration_sec, policy_id`; 9 type; subject app/eTLD+1 | **[Đạt]** | **Phạm vi server/shared 2.1:** `ogk_events.py` khóa 7 trường/9 type, delivery giữ UUID riêng; SQL thêm đúng 1 cột metadata idempotency. Subject app basename hoặc eTLD+1 từ PSL offline; URL/path/title/extra bị từ chối. `events.subject` mã hóa, API report chỉ xuất 7 trường. Xóa exe_path legacy server/agent, heartbeat mới từ chối exe_path. Dữ liệu operational/audit/request tách riêng, không lách bằng nhét nội dung vào subject. Collector/report F3 đầy đủ vẫn còn thiếu, cần xử lý ở 2.4. |
-| Báo cáo phụ huynh ngày/tuần, top 10 app/domain, block count, requests | **[Chưa chuẩn]** | `server/main.py:overview` có tuần, usage/app inventory, requests; `dashboard/parent.js` có biểu diễn, thiếu top domain, block count và phân tích event chuẩn. |
-| Trẻ xem “Hôm nay em đã dùng gì”, cùng dữ liệu và audit | **[Chưa chuẩn]** | **2.1:** child-view đọc cùng `/api/reports/events` với parent, giới hạn một child ở SQL; `/api/child/audit` đọc audit cùng owner/child, che IP. Có UI đọc cơ bản khi đăng nhập child-view. Chưa nối đủ collector, dashboard thống kê mới và UI trẻ local; cần hoàn thiện ở 2.4. |
-| Retention 90 ngày, auto-clean server + cache | **[Chưa chuẩn]** | `mmt_retention.py` cleanup lúc start/mỗi giờ nhưng chỉ **30 ngày**; profile/policy/backups giữ lại, không có deletion orchestration. |
-| Nút xóa toàn bộ dữ liệu trẻ server + agent cache | **[Thiếu]** | Không có API/UI hoặc tombstone đồng bộ; cần xử lý cả backup/pending offline để tránh nạp lại dữ liệu đã xóa. |
+| Event **chỉ** `ts, device_id, child_id, type, subject, duration_sec, policy_id`; 9 type; subject app/eTLD+1 | **[Đạt]** | **Phạm vi server/shared 2.1:** `ogk_events.py` khóa 7 trường/9 type, delivery giữ UUID riêng; SQL thêm đúng 1 cột metadata idempotency. Subject app basename hoặc eTLD+1 từ PSL offline; URL/path/title/extra bị từ chối. `events.subject` mã hóa, API report chỉ xuất 7 trường. Xóa exe_path legacy server/agent, heartbeat mới từ chối exe_path. Dữ liệu operational/audit/request tách riêng, không lách bằng nhét nội dung vào subject. Chặng 2.4 thêm collector/queue và báo cáo từ cùng nguồn; native Windows chưa nghiệm thu. |
+| Báo cáo phụ huynh ngày/tuần, top 10 app/domain, block count, requests | **[Đạt]** | `server/reports.py` owner-filtered SQL cùng nguồn `/api/reports/summary`, dashboard chart ngày/tuần, top 10 app/domain, lượt chặn và yêu cầu web/time; dữ liệu domain event encrypted. CSV/PDF chia cùng truy vấn. |
+| Trẻ xem “Hôm nay em đã dùng gì”, cùng dữ liệu và audit | **[Đạt]** | `server/reports.py` dùng chung summary cho parent/child-view, heartbeat đẩy báo cáo/audit giới hạn child vào cache mã hóa agent; `dashboard/child.js` và child-view hiển thị thân thiện, IP audit bị ẩn. |
+| Retention 90 ngày, auto-clean server + cache | **[Đạt]** | `mmt_retention.py` cutoff 90 ngày ở startup/mỗi giờ cho usage, request, event, audit và app hết hạn; local outbox/event queue cũng dọn. Giữ identity/consent cần thiết khi còn ghép; backup ngoại tuyến do nhóm tạo cần xóa riêng. |
+| Nút xóa toàn bộ dữ liệu trẻ server + agent cache | **[Chưa chuẩn]** | `server/erasure.py` xóa telemetry/profile và lập tombstone cho từng thiết bị; server từ chối mọi upload đến khi agent xóa cache/outbox trước và ACK, rồi thu hồi token, buộc ghép/consent lại. Offline mãi thì ACK và xóa vật lý trên máy chưa xảy ra; backup ngoại tuyến cần xử lý riêng. |
 | `PRIVACY.md` bảng mục đích và bản trẻ đọc | **[Thiếu]** | Không có file theo mục 8; dự kiến Giai đoạn 4, đồng thời bản giải thích phải có trong UI trước lúc đo. |
-| Nên có xuất CSV/PDF | **[Thiếu]** | Không có export. |
+| Nên có xuất CSV/PDF | **[Đạt]** | `/api/reports/export` dùng cùng owner-scoped summary; CSV UTF-8 có chặn công thức, PDF 1 trang không cần thư viện ngoài; `dashboard/parent.js` tải tuần. PDF chữ Việt bỏ dấu do font chuẩn. |
 
 ## F4 — Quản trị và sync
 
@@ -63,7 +63,7 @@ Ngày cập nhật: 30/11/2026. **Chặng 2.3 đã triển khai; dừng chờ du
 | Chính sách áp dụng trong 60 giây | **[Chưa chuẩn]** | 2.1 đã có policy version/HMAC và agent verify; heartbeat 60s + WS wake khi đổi policy; chưa đo độ trễ end-to-end Windows và fallback khi WS mất, thuộc Giai đoạn 3. |
 | Policy version + HMAC/chữ ký verify agent | **[Đạt]** | `server/policies.py` tăng version trong cùng transaction; `ogk_policy.py` HMAC-SHA256 canonical, bind device/policy_id, kiểm tra version và expiry; `agent/core.py` verify trước ghi cache, lưu mốc cao nhất có mã hóa, verify cả khi restart. Khóa từng thiết bị được cấp trong enrollment; HMAC không chống được kẻ có quyền đọc khóa trong tiến trình agent. |
 | Audit ai, lúc nào, IP, cũ/mới; trẻ xem được | **[Đạt]** | `server/audit.py` lưu actor/role/timestamp/IP/action/old_value/new_value; IP và cũ/mới AES-GCM, owner-filtered API parent/child. Audit 0.6 giữ provenance legacy-unknown thay vì bịa actor/IP. UI parent hiển thị cũ/mới; child-view có nhật ký đọc. |
-| Nên có gỡ hợp pháp bằng mật khẩu phụ huynh | **[Chưa chuẩn]** | **2.1:** parent DELETE thiết bị thu hồi access/refresh, đóng WSS đang mở, đánh dấu consent withdrawn. Đây là gỡ liên kết trên server, chưa là uninstall Windows/nhập lại mật khẩu; phần còn lại 2.4. |
+| Nên có gỡ hợp pháp bằng mật khẩu phụ huynh | **[Chưa chuẩn]** | `scripts/uninstall_authorized.py` và lệnh `scripts/manage_service.py uninstall` yêu cầu Administrator và mật khẩu qua local API → server verify (khóa 15 phút sau 5 sai), revoke token/audit, dừng/gỡ SCM và xóa ProgramData. Test HTTPS auth/revoke; chưa chạy installer/uninstaller Windows thật. |
 
 ## F5 — Bảo mật
 
@@ -83,10 +83,10 @@ Ngày cập nhật: 30/11/2026. **Chặng 2.3 đã triển khai; dừng chờ du
 | Nguyên tắc | Trạng thái | Bằng chứng và điểm chặn triển khai |
 |---|---|---|
 | NT1 tray/khởi động/màn giải thích dễ hiểu; fail-stop | **[Đạt]** | `agent/tray.py` có icon, thông báo, màn chữ đơn giản; `agent/core.py`, `enforcement.py`, `tray_gate.py` dừng đo và thực thi khi mất tray. Test Linux xanh; native tray cần xác nhận. |
-| NT2 dữ liệu tối thiểu, 7 trường và chỉ app/eTLD+1 | **[Chưa chuẩn]** | Nền event/validation và loại bỏ full exe_path đã đạt ở 2.1. Chưa thay toàn bộ collector legacy usage/activity/outbox bằng event chuẩn và chưa hoàn thiện cùng báo cáo 90 ngày; chưa có trong phạm vi 2.3 đã chốt. Không thêm URL/title/keylog/screenshot. |
-| NT3 xin giờ và báo chặn nhầm, log/phản hồi | **[Đạt]** | `agent/tray.py` có cả hai nút; IPC → outbox kind=web/time → server request/audit, quyết định phụ huynh hiện lại tại Tray; child UI cũng gửi web request. Phản hồi hiện trạng thái duyệt/từ chối. |
+| NT2 dữ liệu tối thiểu, 7 trường và chỉ app/eTLD+1 | **[Đạt]** | `ogk_events.py` khóa 7 trường/9 type; `agent/core.py` lưu queue đã mã hóa và gửi batch UUID, DNS/app/control chỉ sinh subject app basename hoặc eTLD+1. Operational usage/outbox tách bảng để giữ bộ đếm cũ; không lưu URL/title/keylog/screenshot. |
+| NT3 xin giờ và báo chặn nhầm, log/phản hồi | **[Đạt]** | Parent nhập phản hồi tối đa 500 ký tự cho time/web/app; `requests.feedback` AES-GCM server, agent/Tray/child UI hiện lời nhắn và trạng thái. Có integration HTTPS kiểm tra duyệt và đồng bộ. |
 | NT4 app/web hiện lý do + ai đặt luật | **[Chưa chuẩn]** | App và DNS proxy đều có notice nêu lý do/actor trong Tray; browser dùng DoH/DNS khác không đi qua proxy nên không thể hiển thị lý do cho các lượt chặn ngoài đường đi này. |
-| NT5 trẻ xem cùng báo cáo + audit | **[Chưa chuẩn]** | 2.1 thêm read-only child-view cùng nguồn event + audit SQL đúng owner; chưa đưa đủ collector/report mới vào UI trẻ local. Chưa đánh dấu NT5 toàn hệ thống đạt trước khi có collector/báo cáo hoàn chỉnh. |
+| NT5 trẻ xem cùng báo cáo + audit | **[Đạt]** | Parent, child-view và child local dùng `server/reports.py` theo owner/child SQL; audit child cùng dữ liệu nhưng ẩn IP; test luồng báo cáo và xóa. |
 | NT6 miễn chặn vĩnh viễn trường/111/cứu hộ, cuộc gọi OS | **[Đạt]** | `mmt_web.py:SAFETY_DOMAINS` là frozenset ưu tiên trước policy, validator không cho chặn cổng trường/cổng nhà nước; Tray + child UI hiện cách gọi 111. Agent chỉ lock phiên Windows, không sửa API cuộc gọi OS. Cổng trường trong code là ví dụ đã xác minh; cần cấu hình thêm cổng trường cụ thể khi triển khai. |
 | Danh mục cấm | **[Đạt]** | Code đã đọc không có keylogger, screenshot, đọc nội dung, ẩn tiến trình, remote shell hoặc gửi analytics bên thứ ba; upstream DNS bình thường vẫn thấy domain được forward. Chỉ dùng miền công khai an toàn và `.example` trung tính ở dataset/test mới. |
 
@@ -95,9 +95,9 @@ Ngày cập nhật: 30/11/2026. **Chặng 2.3 đã triển khai; dừng chờ du
 | Tệp/thư mục | Trạng thái | Hiện trạng |
 |---|---|---|
 | `/agent` + requirements + service install | **[Đạt]** | Có `agent/requirements.txt`, service/tray/IPC/ProgramData ACL, installer SCM. Chưa nghiệm thu installer native Windows. |
-| `/server` + migrations + seed | **[Chưa chuẩn]** | Đã có `server/requirements.txt`, migration 2.1 tương thích DB0.6, CLI bootstrap user không nhận mật khẩu ở argv. Seed gia đình/demo đầy đủ thuộc 2.4. |
-| `/dashboard` responsive + child UI | **[Chưa chuẩn]** | Đã chuyển web/ sang dashboard/ và cập nhật static paths/DOM test; giữ viewport/CSS responsive. Chưa kiểm chứng mobile thật và chưa đủ báo cáo F3, sẽ xử lý ở 2.4. |
-| `/tests` ≥15 unit + ≥5 integration, 50 domain | **[Chưa chuẩn]** | Sau 2.3: 153 unit và các smoke/integration HTTP/WSS, gồm test gate/IPC/ACL/TLS thật. Chưa có bộ 50 miền, benchmark M4 và kiểm thử Windows native; Giai đoạn 3 vẫn riêng. |
+| `/server` + migrations + seed | **[Đạt]** | Có `server/requirements.txt`, migration tương thích DB0.6, CLI bootstrap không nhận mật khẩu qua argv; `scripts/seed_demo.py` tạo dữ liệu mẫu idempotent, không tạo token/consent giả. |
+| `/dashboard` responsive + child UI | **[Chưa chuẩn]** | Parent/child responsive có top 10, phản hồi, xóa, xuất và audit; DOM test chạy, chưa kiểm tra layout trên điện thoại thật. |
+| `/tests` ≥15 unit + ≥5 integration, 50 domain | **[Chưa chuẩn]** | 163 pytest + 67 subtest, >5 integration HTTPS/WSS và bộ đúng 50 miền trung tính (20 giáo dục, 30 cần chặn: 100%/0% trên fixture); `scripts/benchmark_m4.py` xuất CSV/Markdown ≥30 mẫu. Chưa có phép đo M4/Windows native và một số M1–M6 end-to-end. |
 | `/docs/BaoCao.docx` 20–30 trang | **[Thiếu]** | Chưa có. |
 | `/docs/BaoCaoKyThuatMang.pdf` M1–M6 | **[Thiếu]** | Có tài liệu M1/M2 rời, chưa PDF M1–M6 và số đo M4/M5. |
 | `/docs/PRIVACY.md`, `THREATMODEL.md`, `AI_USAGE.md` | **[Thiếu]** | Dự kiến Giai đoạn 4. |
@@ -115,6 +115,6 @@ File đặc tả yêu cầu viện dẫn Nghị định 13/2023/NĐ-CP như đi�
 | 2.1 | Dữ liệu, event contract, ownership/RBAC, sessions/CSRF, enrollment/consent/token, HMAC/AES/audit, migration | Đã duyệt. |
 | 2.2 | Service/tray fail-stop, IPC token, ProgramData ACL, TLS1.2+/pinning | Đã duyệt. |
 | 2.3 | F1, F2, heartbeat60/WS, NT3–NT4–NT6 | Đã triển khai và test tự động; dừng chờ duyệt 2.4. Native Windows/DNS adapter và phần F3 còn là khoảng trống rõ ở các hàng phía trên. |
-| 2.4 | Khuyến nghị DoH/DNS tamper, xuất CSV/PDF, uninstall hợp pháp, seed demo, kiểm tra tích hợp/cấu trúc nộp cuối | Chưa bắt đầu. Full regression + cập nhật gap rồi dừng duyệt Giai đoạn 3. |
+| 2.4 | Báo cáo/xóa/DoH/DNS drift/export/uninstall, 50 miền, script M4 | Đã triển khai và chạy test Linux; Windows native/điện thoại/M4 cần nhóm đo để nghiệm thu. |
 
-Các test mới ở 2.1 bảo vệ hợp đồng vừa đổi, không thay thế bộ nghiệm thu M1–M6 của Giai đoạn 3. NT1 cần nghiệm thu icon/service trên Windows thật; NT6 tuyệt đối vẫn là điều kiện trước khi coi bản agent phù hợp dùng với trẻ thật. Không diễn giải fail-open là bỏ qua các ngoại lệ an toàn. Không công bố điểm phần trăm của toàn bộ đồ án từ số lượng test.
+Bộ test 50 miền và script M4 đã có, nhưng chưa thay thế phép đo M1–M6 native Windows của nhóm. NT1 cần nghiệm thu icon/service trên Windows thật; NT6 tuyệt đối vẫn là điều kiện trước khi coi bản agent phù hợp dùng với trẻ thật. Không diễn giải fail-open là bỏ qua các ngoại lệ an toàn. Không công bố điểm phần trăm của toàn bộ đồ án từ số lượng test.

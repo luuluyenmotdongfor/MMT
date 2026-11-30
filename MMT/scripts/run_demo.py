@@ -38,7 +38,7 @@ def ready(url, process, context=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("demo", "windows"), default="demo")
-    parser.add_argument("--idle-seconds", type=int, default=60)
+    parser.add_argument("--idle-seconds", type=int, default=300)
     parser.add_argument(
         "--lan",
         action="store_true",

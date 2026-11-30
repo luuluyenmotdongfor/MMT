@@ -53,7 +53,7 @@ def session_state(connection_state, flags):
 
 
 class WindowsActivity:
-    def __init__(self, idle_seconds=60):
+    def __init__(self, idle_seconds=300):
         if not 5 <= idle_seconds <= 3600:
             raise ValueError("idle_seconds must be between 5 and 3600")
         self.idle_threshold = idle_seconds

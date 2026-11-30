@@ -375,7 +375,7 @@ def run(lab):
         connection.execute("UPDATE pair_codes SET expires=0 WHERE device_id IS NULL")
         connection.execute(
             "UPDATE devices SET last_seen=? WHERE id=?",
-            (time.time() - 20, device["id"]),
+            (time.time() - 130, device["id"]),
         )
     p.call(
         "/api/agent/enroll",

@@ -32,6 +32,8 @@ from server.tokens import issue, revoke
 from ogk_crypto import b64, encrypt, seal_json, open_json, decrypt
 from ogk_events import EventBatch
 from ogk_policy import canonical
+from server import reports
+from server.erasure import erase_child, require_ack
 
 router = APIRouter()
 limiter = RateLimit()
@@ -611,6 +613,7 @@ def events(body: EventBatch, request: Request, d=Depends(device)):
     duplicates = []
     now = datetime.now(timezone.utc)
     with request.app.state.db.connect(write=True) as c:
+        require_ack(c, d['id'])
         for item in body.items:
             e = item.event
             key = str(item.idempotency_key)
@@ -660,6 +663,69 @@ def events(body: EventBatch, request: Request, d=Depends(device)):
     return {"accepted": accepted, "duplicates": duplicates}
 
 
+@router.delete('/api/parent/children/{child_id}/data')
+def delete_child_data(child_id: str, request: Request, u=Depends(parent)):
+    with request.app.state.db.connect(write=True) as c:
+        result = erase_child(c, child_id, u['id'])
+    with request.app.state.db.connect() as c:
+        c.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    request.app.state.push.notify()
+    return result
+
+
+@router.get('/api/agent/erasure')
+def erasure_status(request: Request, d=Depends(device)):
+    with request.app.state.db.connect() as c:
+        row = c.execute('SELECT generation,ack_at FROM erase_jobs WHERE device_id=?', (d['id'],)).fetchone()
+    return {'generation':row['generation'] if row and row['ack_at'] is None else 0}
+
+
+class ErasureAck(Body):
+    generation: int = Field(ge=1, strict=True)
+
+
+@router.post('/api/agent/erasure/ack')
+def erasure_ack(body: ErasureAck, request: Request, d=Depends(device)):
+    with request.app.state.db.connect(write=True) as c:
+        row = c.execute('SELECT generation FROM erase_jobs WHERE device_id=?', (d['id'],)).fetchone()
+        if not row or row['generation'] != body.generation:
+            raise HTTPException(409,'Phiên xóa không hợp lệ.')
+        c.execute('UPDATE erase_jobs SET ack_at=? WHERE device_id=? AND generation=?',
+                  (time.time(),d['id'],body.generation))
+        revoke(c,d['id'],'child_data_erased')
+        c.execute('UPDATE devices SET revoked_at=?,needs_reenroll=1 WHERE id=? AND owner_id=?',
+                  (time.time(),d['id'],d['owner_id']))
+    return {'ok':True}
+
+
+class UninstallAuthorization(Body):
+    password: str = Field(min_length=1,max_length=128)
+
+
+@router.post('/api/agent/uninstall/authorize')
+def authorize_uninstall(body: UninstallAuthorization, request: Request, d=Depends(device)):
+    denied=False
+    with request.app.state.db.connect(write=True) as c:
+        owner=c.execute("SELECT id,password_hash,failed_attempts,locked_until FROM users WHERE id=? AND role='parent' AND enabled=1",
+                        (d['owner_id'],)).fetchone()
+        if not owner or owner['locked_until'] > time.time():
+            raise HTTPException(423,'Tài khoản phụ huynh đang khóa; thử lại sau.')
+        if not verify_password(body.password,owner['password_hash']):
+            failures=owner['failed_attempts']+1
+            c.execute('UPDATE users SET failed_attempts=?,locked_until=? WHERE id=?',
+                      (failures,time.time()+900 if failures>=5 else 0,owner['id']))
+            denied=True
+        else:
+            c.execute('UPDATE users SET failed_attempts=0,locked_until=0 WHERE id=?',(owner['id'],))
+            audit(c,d['id'],'authorized_uninstall',new_value={'token_revoked':True})
+            revoke(c,d['id'],'authorized_uninstall')
+            c.execute('UPDATE devices SET revoked_at=?,needs_reenroll=1 WHERE id=? AND owner_id=?',
+                      (time.time(),d['id'],d['owner_id']))
+    if denied:
+        raise HTTPException(401,'Mật khẩu phụ huynh không đúng.')
+    return {'ok':True}
+
+
 @router.get("/api/reports/events")
 def report_events(
     request: Request,
@@ -692,6 +758,35 @@ def report_events(
         )
         items.append(r)
     return {"items": items, "offset": offset, "limit": limit}
+
+
+def report_scope(c, u, child_id):
+    if u['role'] == 'admin':
+        raise HTTPException(403, 'Quản trị viên không xem dữ liệu trẻ.')
+    cid = u['child_id'] if u['role'] == 'child-view' else child_id
+    if u['role'] == 'child-view' and child_id and child_id != cid:
+        raise HTTPException(404, 'Không tìm thấy hồ sơ trẻ.')
+    if cid:
+        own_child(c, cid, u['owner_id'])
+    return cid
+
+
+@router.get('/api/reports/summary')
+def report_summary(request: Request, child_id: str | None = None, u=Depends(session_user)):
+    with request.app.state.db.connect() as c:
+        cid = report_scope(c, u, child_id)
+        return reports.summary(c, u['owner_id'], cid)
+
+
+@router.get('/api/reports/export')
+def report_export(request: Request, format: Literal['csv','pdf'], child_id: str | None = None,
+                  u=Depends(session_user)):
+    with request.app.state.db.connect() as c:
+        cid = report_scope(c, u, child_id)
+        data = reports.summary(c, u['owner_id'], cid)
+    content = reports.csv_bytes(data) if format == 'csv' else reports.pdf_bytes(data)
+    return Response(content, media_type='text/csv; charset=utf-8' if format == 'csv' else 'application/pdf',
+                    headers={'Content-Disposition':f'attachment; filename="ogk-week.{format}"'})
 
 
 @router.get("/api/child/audit")

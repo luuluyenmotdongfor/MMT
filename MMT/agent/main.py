@@ -35,6 +35,14 @@ async def counter_loop(agent):
 async def sync_loop(agent, wake):
     while True:
         wake.clear()
+        if agent.mode == 'windows' and agent.snapshot()['paired'] and (not getattr(agent, 'gate', None) or agent.gate.ready()):
+            from agent.dns_guard import check_dns
+            warning = await asyncio.to_thread(check_dns)
+            if warning and warning != getattr(agent, 'dns_warning', ''):
+                with agent.db.connect(write=True) as c:
+                    c.execute('INSERT INTO activity_events(at,state) VALUES(?,?)',
+                              (__import__('time').time(), 'dns_config_changed'))
+            agent.dns_warning = warning
         if not getattr(agent, 'gate', None) or agent.gate.ready():
             await asyncio.to_thread(agent.sync)
             bridge = getattr(agent, 'bridge', None)
@@ -84,6 +92,7 @@ async def lifespan(app):
     )
     app.state.agent.gate = bridge.gate if bridge else None
     app.state.agent.bridge = bridge
+    app.state.agent.dns_warning = ''
     if mode == "windows":
         from agent.apps import AppTracker
         from agent.windows_apps import WindowsApplications
@@ -104,11 +113,16 @@ async def lifespan(app):
             notice.start()
         port = int(os.getenv("MMT_DNS_PORT", "53"))
         if port:
+            def blocked(domain, reason, actor):
+                app.state.agent.add_event('blocked_domain', domain)
+                if bridge:
+                    bridge.web_blocked(domain, reason, actor)
             app.state.agent.dns = DNSProxy(
                 (lambda: app.state.agent.web_policy() if bridge.gate.ready() else {}) if bridge else app.state.agent.web_policy,
                 port=port,
                 upstream=(os.getenv("MMT_DNS_UPSTREAM", "1.1.1.1"), 53),
-                on_block=bridge.web_blocked if bridge else None,
+                on_block=blocked,
+                on_query=lambda domain: app.state.agent.add_event('domain_query',domain),
             )
             app.state.agent.dns.start()
     app.state.csrf = secrets.token_urlsafe(24)
@@ -177,6 +191,10 @@ class Acknowledgement(BaseModel):
     acknowledged: bool = Field(strict=True)
 
 
+class UninstallPassword(BaseModel):
+    password: str = Field(min_length=1,max_length=128)
+
+
 @app.exception_handler(AgentError)
 async def agent_error(request, error):
     from fastapi.responses import JSONResponse
@@ -219,6 +237,19 @@ def request_time(body: ExtraTime, request: Request):
 def acknowledge(body: Acknowledgement, request: Request):
     request.app.state.agent.acknowledge(body.acknowledged)
     return {"ok": True}
+
+
+@app.post('/api/uninstall/authorize', dependencies=[Depends(protected)])
+def local_uninstall(body: UninstallPassword, request: Request):
+    request.app.state.agent.authorize_uninstall(body.password)
+    return {'ok':True,'next':'Run scripts/uninstall_authorized.py as Administrator within 10 minutes.'}
+
+
+@app.get('/api/uninstall/status')
+def uninstall_status(request: Request):
+    agent=request.app.state.agent
+    with agent.db.connect() as c:
+        return {'authorized':agent.get(c,'uninstall_authorized_until',0)>__import__('time').time()}
 
 
 @app.post("/api/control/defer", dependencies=[Depends(protected)])

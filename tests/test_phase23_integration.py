@@ -1,0 +1,102 @@
+"""Real HTTPS/WSS urgent command and policy refresh roundtrip."""
+import asyncio
+import os
+import sqlite3
+from pathlib import Path
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+from agent.core import Agent
+from agent.enforcement import Enforcer
+from agent.push import watch
+from scripts.check_v06 import SecureLab
+
+
+class VisibleNotice:
+    ready = True
+    error = ''
+    def send(self, payload):
+        self.payload = payload
+    def acknowledged(self, notice_id):
+        return True
+    def poll_events(self):
+        return []
+
+
+class UrgentRoundtrip(unittest.TestCase):
+    def test_lock_add_time_and_release_ack_within_five_seconds(self):
+        with tempfile.TemporaryDirectory() as folder:
+            lab = SecureLab(folder)
+            try:
+                lab.start('server')
+                parent = lab.parent
+                session = parent.call('/api/setup', 'POST', {'password':'coursework-pass-123'})
+                parent.csrf = session['csrf']
+                code = parent.pair_code('Trẻ thử nghiệm')['code']
+                with patch.dict(os.environ, {'MMT_SERVER_CA':str(lab.ca),
+                        'MMT_SERVER_CERT_SHA256':lab.environment['MMT_SERVER_CERT_SHA256']}):
+                    agent = Agent(Path(folder)/'agent.db', parent.url, mode='windows', activity=object())
+                    calls=[]
+                    agent.enforcer=Enforcer(agent, VisibleNotice(), lambda:calls.append(time.monotonic()))
+                    agent.activity_state='active'
+                    agent.pair(code, True)
+                    with agent.db.connect() as c:
+                        device_id=agent.get(c,'identity')['device_id']
+                    calls_http=[]
+                    original_http=agent.http
+                    def traced(route,*args,**kwargs):
+                        calls_http.append(route)
+                        return original_http(route,*args,**kwargs)
+                    agent.http=traced
+                    agent.sync()
+                    self.assertNotIn('/api/agent/policy',calls_http)
+                    parent.call(f'/api/parent/devices/{device_id}/policy','PUT',
+                                {'weekday_minutes':120,'weekend_minutes':180})
+                    agent.sync()
+                    self.assertEqual(calls_http.count('/api/agent/policy'),1)
+                    # An online device must renew its signed 72h lease even if
+                    # parents have not edited a rule since enrollment.
+                    with sqlite3.connect(lab.environment['MMT_SERVER_DB']) as c:
+                        c.execute('UPDATE policy_revisions SET changed_at=? WHERE device_id=?',
+                                  (time.time()-86401,device_id))
+                    agent.sync()
+                    self.assertEqual(calls_http.count('/api/agent/policy'),2)
+
+                    async def exercise():
+                        wake=asyncio.Event()
+                        task=asyncio.create_task(watch(agent,wake))
+                        try:
+                            for _ in range(100):
+                                if agent.transport=='websocket':break
+                                await asyncio.sleep(.05)
+                            self.assertEqual(agent.transport,'websocket')
+                            for action in ('lock','add_time','unlock'):
+                                command_id=str(uuid4())
+                                begin=time.monotonic()
+                                result=await asyncio.to_thread(parent.call,
+                                    f'/api/parent/devices/{device_id}/urgent','POST',
+                                    {'id':command_id,'action':action})
+                                self.assertEqual(result['status'],'queued')
+                                for _ in range(100):
+                                    rows=(await asyncio.to_thread(parent.call,'/api/parent/overview'))['commands']
+                                    current=next(r for r in rows if r['id']==command_id)
+                                    if current['status'] in ('requested','failed'):break
+                                    await asyncio.sleep(.03)
+                                self.assertEqual(current['status'],'requested')
+                                self.assertLess(time.monotonic()-begin,5)
+                            self.assertEqual(len(calls),1)
+                            self.assertGreaterEqual(agent.snapshot()['bonus_seconds'],900)
+                            self.assertGreater(agent.snapshot()['break_until'],time.time())
+                        finally:
+                            task.cancel()
+                            await asyncio.gather(task,return_exceptions=True)
+
+                    asyncio.run(exercise())
+            finally:
+                lab.close()
+
+
+if __name__ == '__main__': unittest.main()

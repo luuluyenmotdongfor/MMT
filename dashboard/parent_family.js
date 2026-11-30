@@ -8,7 +8,7 @@ function renderFamily(data){
  const devices=data.devices.filter(d=>d.measurement_mode==="windows");
  return `<section class="heading"><div class="eyebrow">Cùng con thỏa thuận</div><h1>Hồ sơ & Độ tuổi</h1><p>Hạn mức theo từng máy. Các mẫu dưới đây phục vụ đồ án và có thể chỉnh lại.</p></section>
  <div class="note">Mẫu độ tuổi thay tổng hạn mức ngày và hạn mức nhóm. Lịch, chặn app và lọc web được cấu hình ở các mục tương ứng. Cần phân nhóm ứng dụng trong Ứng dụng & Lịch để hạn mức nhóm có ý nghĩa.</div>
- ${devices.map(d=>`<section class="card" style="margin-bottom:20px"><div class="row wrap"><h2>${escapeHtml(d.family_policy?.child_name||d.name)}</h2><button class="secondary small" data-family="${d.id}">Sửa hồ sơ & hạn mức nhóm</button></div><p class="muted">${escapeHtml(d.name)} · ${duration(d.daily_seconds)}/ngày · Nhóm tuổi: ${escapeHtml(d.family_policy?.age_band||"custom")}</p><p>${escapeHtml(familyLimits(d.family_policy))}</p><div class="preset-grid">
+ ${devices.map(d=>`<section class="card" style="margin-bottom:20px"><div class="row wrap"><h2>${escapeHtml(d.family_policy?.child_name||d.name)}</h2><button class="secondary small" data-family="${d.id}">Sửa hồ sơ & hạn mức nhóm</button><button class="ghost small" data-erase="${d.child_id}">Xóa toàn bộ dữ liệu của con tôi</button></div><p class="muted">${escapeHtml(d.name)} · ${duration(d.daily_seconds)}/ngày · Nhóm tuổi: ${escapeHtml(d.family_policy?.age_band||"custom")}</p><p>${escapeHtml(familyLimits(d.family_policy))}</p><div class="preset-grid">
  ${[["6-8","Chặt chẽ",75,"Game 0 phút · Giải trí 15 phút"],["9-11","Cân bằng",120,"Game 60 phút · Giải trí 60 phút"],["12-14","Nới dần",180,"Game 90 phút · Giải trí 90 phút"]].map(([band,title,minutes,description])=>`<article class="preset"><span class="eyebrow">${band} tuổi</span><h3>${title}</h3><p>${minutes} phút/ngày</p><p class="muted small-text">${description}</p><button class="secondary small" data-preset="${band}" data-device="${d.id}">Áp dụng mẫu ${band}</button></article>`).join("")}</div><p class="small-text">Minh bạch: ${d.transparency?.acknowledged?`con đã xác nhận đọc giải thích (${localTime(d.transparency.at)}).`:"chưa có xác nhận đọc giải thích từ con."}</p></section>`).join("")||'<section class="card"><p>Ghép một hồ sơ Windows để thiết lập quy tắc.</p></section>'}`;
 }
 function renderExceptions(d){
@@ -22,6 +22,10 @@ document.addEventListener("click",async event=>{
   $("#family-name").value=p.child_name||"";$("#family-age").value=p.age_band||"custom";
   for(const k of Object.keys(categoryText))$("#group-"+k).value=p.group_limits?.[k]??"";
   $("#family-error").textContent="";$("#family-dialog").showModal();
+ }
+ if(b.dataset.erase){
+  if(!confirm("Xóa dữ liệu của hồ sơ này trên server và gửi lệnh xóa cache cho mọi máy của con? Dữ liệu không thể khôi phục."))return;
+  b.disabled=true;try{const result=await api(`/api/parent/children/${b.dataset.erase}/data`,"DELETE",{});toast(`Đã xóa trên server; ${result.devices_pending} thiết bị sẽ xóa cache trước khi đồng bộ.`);await refresh();}catch(e){toast(e.message);}finally{b.disabled=false;}
  }
  if(b.dataset.preset){b.disabled=true;try{await api(`/api/parent/devices/${b.dataset.device}/preset`,"POST",{age_band:b.dataset.preset});toast("Đã áp dụng tổng giờ/ngày và hạn mức nhóm của mẫu.");await refresh();}catch(e){toast(e.message);}finally{b.disabled=false;}}
  if(b.dataset.exception){

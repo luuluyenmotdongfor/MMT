@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import argparse
+import hashlib
 import ipaddress
 import signal
 import socket
@@ -9,6 +10,8 @@ import ssl
 import subprocess
 import sys
 import time
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
 from urllib.error import URLError
 from urllib.request import HTTPSHandler, ProxyHandler, build_opener
 import webbrowser
@@ -35,7 +38,7 @@ def ready(url, process, context=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("demo", "windows"), default="demo")
-    parser.add_argument("--idle-seconds", type=int, default=60)
+    parser.add_argument("--idle-seconds", type=int, default=300)
     parser.add_argument(
         "--lan",
         action="store_true",
@@ -58,15 +61,8 @@ def main():
                 "Missing psutil. Run .\\setup.cmd to install the 0.6 dependencies, then retry."
             )
             return 1
-        sys.path.insert(0, str(ROOT))
-        from agent.windows_activity import WindowsActivity
-
-        sample = WindowsActivity(args.idle_seconds).sample()
-        if sample.error:
-            print(f"Windows activity check failed: {sample.error}")
-            print(
-                "Run: .\\.venv\\Scripts\\python.exe scripts\\check_windows_activity.py"
-            )
+        if subprocess.run(['sc.exe', 'query', 'OGKAgent'], capture_output=True).returncode:
+            print('Install LocalSystem service first: .\\.venv\\Scripts\\python.exe scripts\\manage_service.py install')
             return 1
     processes = []
     try:
@@ -96,9 +92,10 @@ def main():
 
             ca, cert, key = ensure_certificate(ROOT / "data" / "tls", lan_ip)
             context = ssl.create_default_context(cafile=str(ca))
+            pin = hashlib.sha256(x509.load_pem_x509_certificate(cert.read_bytes()).public_bytes(serialization.Encoding.DER)).hexdigest()
             tls_args = ["--ssl-keyfile", str(key), "--ssl-certfile", str(cert)]
             parent_url = f"https://{lan_ip}:{server_port}/dashboard"
-        for port in (server_port, 8765):
+        for port in ((server_port, 8765) if args.mode == 'demo' else (server_port,)):
             with socket.socket() as probe:
                 try:
                     probe.bind(("127.0.0.1", port))
@@ -121,16 +118,19 @@ def main():
             env["OGK_DEV_INSECURE_COOKIE"] = "1"
         if args.lan:
             env.pop("OGK_DEV_INSECURE_COOKIE", None)
-            env.update(MMT_SERVER_CA=str(ca), MMT_ALLOWED_HOSTS=lan_ip)
+            env.update(MMT_SERVER_CA=str(ca), MMT_ALLOWED_HOSTS=lan_ip, MMT_SERVER_CERT_SHA256=pin)
+            if args.mode == 'windows':
+                print(f'Set service TLS config as Administrator: .\\.venv\\Scripts\\python.exe scripts\\manage_service.py configure --server-url https://127.0.0.1:8443 --ca "{ca}" --pin {pin}')
         # Two identities prevent old demo seconds being presented as measured Windows usage.
         filename = (
             "agent-windows.sqlite3" if args.mode == "windows" else "agent.sqlite3"
         )
-        env.setdefault("MMT_AGENT_DB", str(ROOT / "data" / filename))
-        for module, port, path in (
-            ("server.main:app", server_port, "/health"),
-            ("agent.main:app", 8765, "/api/state"),
-        ):
+        if args.mode == 'demo':
+            env.setdefault("MMT_AGENT_DB", str(ROOT / "data" / filename))
+        endpoints = [("server.main:app", server_port, "/health")]
+        if args.mode == 'demo':
+            endpoints.append(("agent.main:app", 8765, "/api/state"))
+        for module, port, path in endpoints:
             options = (
                 {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
                 if sys.platform == "win32"
@@ -159,7 +159,17 @@ def main():
                 process,
                 context,
             )
-        print(f"\nMMT 0.7.0 / OGK phase 2.1 is ready. Mode: {args.mode}.", flush=True)
+        if args.mode == 'windows':
+            subprocess.run(['sc.exe', 'start', 'OGKAgent'], capture_output=True)
+            for _ in range(100):
+                try:
+                    with build_opener(ProxyHandler({})).open('http://127.0.0.1:8765/api/state', timeout=.5):
+                        break
+                except (URLError, OSError):
+                    time.sleep(.1)
+            else:
+                raise RuntimeError('OGKAgent did not start; check Windows Event Viewer.')
+        print(f"\nOGK phase 2.2 is ready. Mode: {args.mode}.", flush=True)
         if args.mode == "windows":
             print(
                 f"Automatic activity counter; idle threshold {args.idle_seconds}s. Visible lock controls available; automatic quota locking is OFF until enabled.",

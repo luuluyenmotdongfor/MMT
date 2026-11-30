@@ -110,6 +110,7 @@ def create_database():
         for name, definition in {
             "kind": "TEXT NOT NULL DEFAULT 'time'",
             "app_id": "TEXT",
+            "feedback": "TEXT",
         }.items():
             if name not in columns:
                 connection.execute(

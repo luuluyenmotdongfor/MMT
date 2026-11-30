@@ -168,7 +168,7 @@ def run_tray():
         for item in answer.get('feedback', []):
             if item['id'] not in feedback_seen:
                 feedback_seen.add(item['id'])
-                icon.notify('Bố mẹ đã '+('đồng ý' if item['status']=='approved' else 'từ chối')+' yêu cầu của em.', 'Phản hồi từ bố mẹ')
+                icon.notify(('Bố mẹ đã '+('đồng ý' if item['status']=='approved' else 'từ chối')+' yêu cầu của em. '+item.get('message',''))[:255], 'Phản hồi từ bố mẹ')
         for action in answer.get('actions', []):
             if action.get('kind') == 'lock':
                 ok = False

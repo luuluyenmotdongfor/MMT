@@ -51,7 +51,10 @@ class CryptoTests(unittest.TestCase):
 
     def test_aes_ciphertext_tampering_and_wrong_key_rejected(self):
         a = encrypt("secret", "row")
-        bad = a[:-3] + ("A" if a[-3] != "A" else "B") + a[-2:]
+        import base64
+        raw = bytearray(base64.urlsafe_b64decode(a[5:]))
+        raw[-1] ^= 1  # Mutate an authenticated byte, not unused base64 padding bits.
+        bad = "aes1:" + base64.urlsafe_b64encode(raw).decode()
         with self.assertRaises(ValueError):
             decrypt(bad, "row")
         with self.assertRaises(ValueError):

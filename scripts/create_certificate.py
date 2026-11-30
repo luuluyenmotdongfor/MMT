@@ -2,6 +2,7 @@
 import argparse
 from datetime import datetime, timedelta, timezone
 import ipaddress
+import hashlib
 import os
 from pathlib import Path
 
@@ -61,6 +62,8 @@ def main():
     paths=ensure_certificate(args.directory,args.ip)
     print("TLS files ready. Copy only ca.crt to a device that needs to trust this lab.")
     print("CA:",paths[0])
+    certificate=x509.load_pem_x509_certificate(paths[1].read_bytes())
+    print("MMT_SERVER_CERT_SHA256="+hashlib.sha256(certificate.public_bytes(serialization.Encoding.DER)).hexdigest())
 
 
 if __name__=="__main__":

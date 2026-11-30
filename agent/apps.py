@@ -35,6 +35,8 @@ class AppTracker:
         if self.day != today():
             self.day, self.previous, self.fractions = today(), None, {}
         if state != "active":
+            if self.previous and self.foreground_name:
+                self.agent.add_event('app_stop',self.foreground_name)
             self.previous = None
             self.foreground_name = ""
             return
@@ -46,10 +48,16 @@ class AppTracker:
             self.foreground_name = ""
             return
         if not app:
+            if self.previous and self.foreground_name:
+                self.agent.add_event('app_stop',self.foreground_name)
             self.previous = None
             self.foreground_name = ""
             return
         app_id = app["app_id"]
+        if self.previous != app_id:
+            if self.previous and self.foreground_name:
+                self.agent.add_event('app_stop',self.foreground_name)
+            self.agent.add_event('app_start',app['name'])
         self.foreground_name = app["name"]
         with self.db.connect(write=True) as connection:
             known = connection.execute(
@@ -92,7 +100,7 @@ class AppTracker:
         self.previous = app_id
 
     def payload(self):
-        start = (date.fromisoformat(today()) - timedelta(days=29)).isoformat()
+        start = (date.fromisoformat(today()) - timedelta(days=89)).isoformat()
         with self.db.connect() as connection:
             apps = [
                 dict(row)
@@ -127,6 +135,7 @@ class AppTracker:
         with self.db.connect() as connection:
             policy = self.agent.effective_policy(connection)
             rules = {r["app_id"]: r for r in policy.get("app_rules", [])}
+            names = {r.get('process_name','').lower(): r for r in policy.get('app_rules', []) if r.get('process_name')}
             apps = [
                 dict(row)
                 for row in connection.execute(
@@ -139,13 +148,13 @@ class AppTracker:
             ]
         totals = {}
         for app in apps:
-            category = rules.get(app["app_id"], {}).get("category", "other")
+            category = (rules.get(app['app_id']) or names.get(app['name'].lower()) or {}).get('category', 'other')
             totals[category] = totals.get(category, 0) + app["used_seconds"]
         suspended, pause = quota_suspended(policy), break_until(policy, time.time())
         limits = policy.get("family_policy", {}).get("group_limits", {})
         for app in apps:
             app.pop("exe_path", None)
-            app["rule"] = rules.get(app["app_id"])
+            app["rule"] = rules.get(app['app_id']) or names.get(app['name'].lower())
             app["granted"] = app_granted(policy, app["app_id"], time.time())
             rule = app["rule"] or {}
             app["restriction"] = None
@@ -185,6 +194,7 @@ class AppTracker:
                     "kind": "app",
                     "target": target,
                     "reason": rows[target["app_id"]]["restriction"],
+                    'actor': rows[target['app_id']].get('rule',{}).get('actor','Phụ huynh') if rows[target['app_id']].get('rule') else 'Phụ huynh',
                 }
         except OSError as error:
             self.error = str(error)

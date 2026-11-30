@@ -100,7 +100,9 @@ class CounterTests(unittest.TestCase):
                 },
             )
 
-        def response(route, payload, token):
+        def response(route, payload=None, token=None, method='POST'):
+            if route.endswith('/erasure'):
+                return {'generation':0}
             if route.endswith("/requests"):
                 raise AgentError("Too many pending requests")
             return {

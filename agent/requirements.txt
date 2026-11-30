@@ -1,2 +1,6 @@
 # Install from checkout root or with pip -r agent/requirements.txt.
 -r ../requirements.txt
+pywin32==311; sys_platform == "win32"
+pystray==0.19.5; sys_platform == "win32"
+Pillow==12.0.0; sys_platform == "win32"
+six==1.17.0; sys_platform == "win32"

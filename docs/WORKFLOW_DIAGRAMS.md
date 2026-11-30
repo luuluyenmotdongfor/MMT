@@ -1,6 +1,6 @@
 # OGK — sáu sơ đồ để chia việc và luyện vấn đáp
 
-**Đây là kiến trúc đích của toàn đặc tả; Chặng 2.1 đã hoàn thành nền server/shared, các phần còn lại chưa được hiện thực.** Mũi tên trong sơ đồ diễn tả luồng cần triển khai ở Giai đoạn 2; hiện trạng đối chiếu ở [GAP_ANALYSIS.md](GAP_ANALYSIS.md). Mermaid hiển thị ngay trên GitHub. `OS call` là LockWorkStation bình thường, không can thiệp cuộc gọi khẩn hoặc thành phần bảo vệ của Windows.
+**Đây là kiến trúc đích của đặc tả, chưa phải trạng thái checkpoint 0.6.0.** Mũi tên trong sơ đồ diễn tả luồng cần triển khai ở Giai đoạn 2; hiện trạng đối chiếu ở [GAP_ANALYSIS.md](GAP_ANALYSIS.md). Mermaid hiển thị ngay trên GitHub. `OS call` là LockWorkStation bình thường, không can thiệp cuộc gọi khẩn hoặc thành phần bảo vệ của Windows.
 
 ## A. Kiến trúc tổng thể — ai làm gì?
 
@@ -24,7 +24,7 @@ flowchart TB
   DNS["Resolver của Windows"] --> |"127.0.0.1:53 UDP/TCP"| SVC
 ```
 
-Service không thể tự vẽ tray trong Session 0; UI user session xác nhận icon thật sự sẵn sàng trước khi Service xử lý. Cache và khóa nằm ở ACL phù hợp. DNS proxy chỉ lọc lưu lượng được hệ điều hành định tuyến qua nó. **Hiện tại:** `agent/main.py` chạy trong user session, DB ở `data/`, DNS port mặc định 5353; giao diện đã chuyển sang `dashboard/` ở 2.1, chưa có Service/tray.
+Service không thể tự vẽ tray trong Session 0; UI user session xác nhận icon thật sự sẵn sàng trước khi Service xử lý. Cache và khóa nằm ở ACL phù hợp. DNS proxy chỉ lọc lưu lượng được hệ điều hành định tuyến qua nó. **Hiện tại:** `agent/main.py` chạy trong user session, DB ở `data/`, DNS port mặc định 5353; `web/` là giao diện, chưa có `dashboard/` riêng.
 
 ## B. Ghép đôi và xác thực — ai đồng ý, token đi đâu?
 
@@ -37,12 +37,12 @@ sequenceDiagram
   participant S as OGK-Server
   participant DB as Server DB
   P->>D: Đăng nhập và xem phạm vi thu thập
-  D->>S: POST /api/parent/pair-codes + cookie/CSRF
+  D->>S: POST /enroll/codes + cookie/CSRF
   S->>DB: Hash mã 8 ký tự, TTL 10 phút, audit
   S-->>D: Mã ghép đôi và hạn dùng
   P->>A: Nhập mã trên máy trẻ, xác nhận thiết bị
   A->>A: Hiện giải thích phù hợp tuổi, ghi nhận đồng ý theo luồng áp dụng
-  A->>S: POST /api/agent/enroll (code, fingerprint tối thiểu, enrollment_id)
+  A->>S: POST /enroll (code, fingerprint tối thiểu, enrollment_id)
   S->>DB: Kiểm tra mã một lần, chủ sở hữu, đồng ý, chống replay
   S-->>A: device_id + access 15 phút + refresh xoay vòng + khóa verify policy
   A->>A: Lưu bí mật bằng DPAPI, chỉ bắt đầu khi tray hiện
@@ -52,18 +52,20 @@ sequenceDiagram
   A->>S: Refresh token khi hết hạn, token cũ bị thu hồi
 ```
 
-Mã ghép đôi **không tự nó** xác minh quyền giám hộ hay sự đồng ý hợp pháp. Phải thiết kế bằng chứng đồng ý có phạm vi và việc xử lý rút đồng ý/xóa dữ liệu. Đặc tả viện dẫn NĐ 13/2023 như rubric lịch sử; NĐ này đã hết hiệu lực từ 01/01/2026 theo [NĐ 356/2025, Điều 42](https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf); tham chiếu luật hiện hành là [Luật 91/2025, Điều 24](https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/7/91qh.signed.pdf). **Sau 2.1:** `server/security_routes.py` đã cấp token server, consent receipt, access15p/refresh xoay vòng; agent verify HMAC/version/expiry. AES-GCM và DPAPI key wrapping đã có mã; native Windows chưa kiểm chứng. Tray gate là phần 2.2.
+Mã ghép đôi **không tự nó** xác minh quyền giám hộ hay sự đồng ý hợp pháp. Phải thiết kế bằng chứng đồng ý có phạm vi và việc xử lý rút đồng ý/xóa dữ liệu. Đặc tả viện dẫn NĐ 13/2023 như rubric lịch sử; NĐ này đã hết hiệu lực từ 01/01/2026 theo [NĐ 356/2025, Điều 42](https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf); tham chiếu luật hiện hành là [Luật 91/2025, Điều 24](https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/7/91qh.signed.pdf). **Hiện tại:** `server/main.py` nhận token do agent tạo, không có refresh/version/HMAC/consent receipt.
 
 ## C. M1 — Gói DNS bị chặn và SafeSearch
 
 ```mermaid
 sequenceDiagram
   autonumber
-  actor R as Trẻ / Browser và Windows resolver
+  actor C as Trẻ / Browser
+  participant R as Windows stub resolver
   participant X as DNS proxy 127.0.0.1:53
   participant L as Policy local + miễn chặn
   participant T as Tray UI
   participant U as Upstream DNS
+  C->>R: Mở tên miền, chỉ hỏi tên miền
   R->>X: UDP/TCP query A/AAAA
   X->>L: Chuẩn hóa domain, kiểm tra miễn chặn trước
   alt Domain thuộc allowlist an toàn
@@ -74,8 +76,9 @@ sequenceDiagram
   else Bị chặn theo luật
     L-->>X: Block + policy_id + lý do + actor
     X->>T: Báo chung tên miền cấp hai và lý do qua IPC
-    T-->>R: Popup + nút báo chặn nhầm
+    T-->>C: Popup + nút báo chặn nhầm
     X-->>R: NXDOMAIN và event tối thiểu
+    R-->>C: Không phân giải được tên miền
   else SafeSearch bật, miền tìm kiếm hợp lệ
     L-->>X: Rewrite tới đích SafeSearch
     X->>U: Hỏi địa chỉ đích SafeSearch
@@ -98,7 +101,7 @@ sequenceDiagram
   D->>S: PUT policy, ghi audit actor/IP/cũ/mới
   S->>S: version tăng, ký HMAC theo device
   S-->>A: WSS báo có thay đổi hoặc lệnh khẩn
-  A->>S: POST /api/agent/heartbeat qua TLS pinning
+  A->>S: GET /policy?version hiện tại qua TLS pinning
   S-->>A: Snapshot version + HMAC + expires_at
   A->>A: Verify HMAC, version không lùi, ngoại lệ NT6
   A->>L: Commit policy hợp lệ
@@ -113,13 +116,13 @@ sequenceDiagram
   opt Mất kết nối
     A->>L: Tiếp tục policy đã xác minh tối đa 72 giờ
     A->>L: Queue event có idempotency_key duy nhất
-    A->>S: Khi online, POST /api/agent/events/batch
+    A->>S: Khi online, POST /events/batch
     S->>S: UNIQUE(device_id, idempotency_key)
     S-->>A: ACK từng event; tránh đếm hai lần
   end
 ```
 
-**Chính sách offline đã chốt:** sau 72 giờ mất mạng, fail-open với chặn/quota và thông báo rõ; không khóa vô hạn bằng một policy cũ. Khi tray mất, agent dừng toàn bộ theo NT1; ngoại lệ NT6 luôn ưu tiên. Tránh diễn giải WSS là bằng chứng lệnh đã thực thi: cần ACK sau quan sát OS. **Hiện tại:** sync/heartbeat 5 giây, WSS chỉ wake HTTP, UUID cho request và MAX cho usage; server đã có event idempotency/version/HMAC/expiry72h, agent đã verify. Collector/queue9event và server-time anchor vẫn chưa hoàn thiện. Lệnh lock hiện có cảnh báo 30 giây nên không đạt <5 giây.
+**Chính sách offline đề xuất:** sau 72 giờ mất mạng, fail-open với chặn/quota và thông báo rõ; không khóa vô hạn bằng một policy cũ. Khi tray mất, agent dừng toàn bộ theo NT1; ngoại lệ NT6 luôn ưu tiên. Tránh diễn giải WSS là bằng chứng lệnh đã thực thi: cần ACK sau quan sát OS. **Hiện tại:** sync/heartbeat 5 giây, WSS chỉ wake HTTP, UUID cho request và MAX cho usage; chưa event idempotency, version hoặc HMAC. Lệnh lock hiện có cảnh báo 30 giây nên không đạt <5 giây.
 
 ## E. Vòng đời đếm giờ, cảnh báo và chống chỉnh giờ
 
@@ -140,7 +143,7 @@ stateDiagram-v2
   Request --> Active: phụ huynh duyệt và luật cho phép
   Request --> Restricted: từ chối hoặc chờ
   Active --> ClockCheck: giờ tường lùi hoặc nhảy
-  ClockCheck --> Active: ghi log vận hành, dùng monotonic + giờ server
+  ClockCheck --> Active: ghi sự kiện, dùng monotonic + giờ server
   Restricted --> [*]: tray mất thì agent dừng
 ```
 
@@ -170,4 +173,4 @@ flowchart TB
 | NT5 | Parent và child cùng nguồn số liệu, child xem audit luật (lọc dữ liệu người khác). |
 | NT6 | Quy tắc miễn chặn có ưu tiên cao nhất, không thể sửa qua dashboard; Windows gọi khẩn được giữ nguyên. |
 
-**Sau 2.1:** users/children/devices, 3 role, owner SQL, event7trường và cùng API report/audit đã có. Immutable allowlist, collector/report đầy đủ và deletion còn ở các chặng sau. Xem [gap analysis](GAP_ANALYSIS.md) để không nhầm sơ đồ đích là kết quả đã chạy.
+**Hiện tại:** một tài khoản parent và device bearer, không có `child-view/admin` hoặc owner query; event 7 trường, immutable allowlist và deletion chưa được hiện thực. Xem [gap analysis](GAP_ANALYSIS.md) để không nhầm sơ đồ đích là kết quả đã chạy.

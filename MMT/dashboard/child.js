@@ -31,7 +31,7 @@ async function refreshChild(){
       $("#control-countdown").textContent=s.control?.countdown!=null?`Hãy lưu bài · còn ${s.control.countdown} giây trước khi ${s.control.reason==="app"?"đóng ứng dụng":"khóa màn hình"}.`:"";
       $("#control-history").innerHTML=(s.control_history||[]).map(c=>`<article class="request"><div class="row"><strong class="small-text">${({quota:"Hết hạn mức",schedule:"Lịch dùng máy",app:"Quy tắc ứng dụng",remote:"Lệnh phụ huynh"})[c.kind]||"Điều khiển"}</strong>${controlBadge(c.status)}</div><p class="small-text">${escapeHtml(c.detail)}</p><span class="muted small-text">${localTime(c.updated)}</span></article>`).join("");
       $("#sync-error").textContent=[s.offline_expired?"Đã mất liên lạc quá 72 giờ: các giới hạn đang tạm ngừng. Hãy báo phụ huynh.":"",s.activity_error,s.applications?.error,s.error].filter(Boolean).join(" ");
-      $("#dns-card").hidden=!windows;$("#dns-state").textContent=`Quy tắc: ${s.web_policy?.enabled?"bật":"tắt"}. Proxy: ${s.dns?.running?"đang chạy":"chưa chạy"}. ${s.dns?.error||"Chỉ lọc truy vấn đã đi qua proxy; chưa tự thay DNS Windows."}`;
+      $("#dns-card").hidden=!windows;$("#dns-state").textContent=`Quy tắc: ${s.web_policy?.enabled?"bật":"tắt"}. Proxy: ${s.dns?.running?"đang chạy":"chưa chạy"}. ${s.dns_warning||s.dns?.error||"Chỉ lọc truy vấn đã đi qua proxy; chưa tự thay DNS Windows."}`;
       $("#child-apps-card").hidden=!windows;
       $("#child-device-schedule").textContent=`Lịch dùng máy: ${scheduleText(s.schedule_policy)} · UTC+7`;
       $("#child-foreground").textContent=s.applications?.foreground?`Ứng dụng phía trước: ${s.applications.foreground}`:"Chưa ghi nhận ứng dụng phía trước.";
@@ -40,11 +40,14 @@ async function refreshChild(){
       if($("#request-app").innerHTML!==options){const selected=$("#request-app").value;$("#request-app").innerHTML=options;if((s.applications?.items||[]).some(a=>a.app_id===selected))$("#request-app").value=selected;}
       $("#child-week").innerHTML=`<table class="week-table"><thead><tr><th>Ngày (UTC+7)</th><th>Thời gian</th></tr></thead><tbody>${(s.week||[]).map(d=>`<tr><td>${escapeHtml(d.day)}</td><td>${duration(d.seconds)}</td></tr>`).join("")}</tbody></table>`;
       $("#child-week-apps").innerHTML=(s.applications?.items||[]).filter(a=>a.week_seconds).sort((a,b)=>b.week_seconds-a.week_seconds).map(a=>`<div class="row" style="padding:10px 0"><span>${escapeHtml(a.rule?.label||a.name)}</span><strong>${duration(a.week_seconds)}</strong></div>`).join("");
+      const report=s.report||{};
+      $("#child-summary").innerHTML=`<p>Hôm nay: ${duration(report.today_seconds||0)} · Đã chặn ${report.blocked_count||0} lần.</p><p>Ứng dụng: ${(report.top_apps||[]).map(a=>`${escapeHtml(a.subject)} (${duration(a.seconds)})`).join(", ")||"Chưa có"}</p><p>Trang web: ${(report.top_domains||[]).map(a=>`${escapeHtml(a.subject)} (${a.queries} lượt)`).join(", ")||"Chưa có"}</p>`;
+      $("#child-audit").innerHTML=(s.audit||[]).map(a=>`<p>${escapeHtml(a.action)} · ${escapeHtml(a.actor)} · ${escapeHtml(JSON.stringify(a.new_value))}</p>`).join("")||"Chưa có thay đổi luật.";
       $("#transparency-state").textContent=s.transparency?.acknowledged?`Con đã xác nhận đọc bản giải thích ${s.transparency.version} lúc ${localTime(s.transparency.at)}.`:"Chưa ghi nhận xác nhận đọc giải thích từ con.";
       $("#acknowledge").textContent=s.transparency?.acknowledged?"Con muốn xem lại và trao đổi thêm":"Con đã đọc và hiểu giải thích";
       $("#activity-log-card").hidden=!windows;
       $("#activity-log").innerHTML=(s.activity_events||[]).map(e=>`<div class="row" style="padding:7px 0"><span class="small-text">${escapeHtml(activityText[e.state]||e.state)}</span><span class="muted small-text">${localTime(e.at)}</span></div>`).join("")||'<p class="muted small-text">Chưa có thay đổi trạng thái.</p>';
-      $("#child-history").innerHTML=s.requests.length?s.requests.map(r=>`<article class="request"><div class="row"><strong>${r.kind==="web"?"Báo trang bị chặn nhầm":r.kind==="app"?`Mở ứng dụng trong ${r.minutes} phút`:`Thêm giờ dùng máy: ${r.minutes} phút`}</strong>${statusBadge(r.status)}</div><p class="small-text">${escapeHtml(r.reason)}</p><span class="muted small-text">${escapeHtml(r.day)}</span></article>`).join(""):'<p class="muted">Lời nhắn và phản hồi của phụ huynh sẽ xuất hiện ở đây.</p>';
+      $("#child-history").innerHTML=s.requests.length?s.requests.map(r=>`<article class="request"><div class="row"><strong>${r.kind==="web"?"Báo trang bị chặn nhầm":r.kind==="app"?`Mở ứng dụng trong ${r.minutes} phút`:`Thêm giờ dùng máy: ${r.minutes} phút`}</strong>${statusBadge(r.status)}</div><p class="small-text">${escapeHtml(r.reason)}</p><span class="muted small-text">${escapeHtml(r.day)}</span>${r.feedback?`<p>Bố mẹ nhắn: ${escapeHtml(r.feedback)}</p>`:""}</article>`).join(""):'<p class="muted">Lời nhắn và phản hồi của phụ huynh sẽ xuất hiện ở đây.</p>';
     }
   }catch(e){$("#child-connection").className="badge error";$("#child-connection").textContent="Mất kết nối agent";$("#sync-error").textContent=e.message;$("#child-pair-error").textContent=e.message;}
   finally{loading=false;}
@@ -56,3 +59,5 @@ $("#defer-lock").addEventListener("click",async()=>{try{await api("/api/control/
 $("#request-kind").addEventListener("change",()=>{const app=$("#request-kind").value==="app";$("#request-app-field").hidden=!app;$("#request-app").required=app;});
 $("#acknowledge").addEventListener("click",async()=>{try{await api("/api/transparency","POST",{acknowledged:!childState.transparency?.acknowledged});await refreshChild();toast("Đã ghi nhận. Phụ huynh nhận ở lần đồng bộ tiếp theo.");}catch(e){toast(e.message);}});
 refreshChild();setInterval(refreshChild,1000);
+
+$("#uninstall-form").addEventListener("submit",async event=>{event.preventDefault();const password=$("#uninstall-password").value;try{await api("/api/uninstall/authorize","POST",{password});toast("Đã xác thực. Phụ huynh chạy scripts/uninstall_authorized.py bằng Administrator trong 10 phút.");await refreshChild();}catch(e){toast(e.message);}finally{$("#uninstall-password").value="";}});

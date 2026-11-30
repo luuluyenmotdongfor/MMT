@@ -198,15 +198,15 @@ class FamilyAgentTests(unittest.TestCase):
 
 
 class RetentionTests(unittest.TestCase):
-    def test_server_keeps_exactly_30_days_and_preserves_identity_and_policy(self):
+    def test_server_keeps_exactly_90_days_and_preserves_identity_and_policy(self):
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.dict(os.environ, {"MMT_SERVER_DB": str(Path(directory) / "s.db")}),
         ):
             database = create_database()
             now = datetime.now(VIETNAM)
-            keep = (now.date() - timedelta(days=29)).isoformat()
-            old = (now.date() - timedelta(days=30)).isoformat()
+            keep = (now.date() - timedelta(days=89)).isoformat()
+            old = (now.date() - timedelta(days=90)).isoformat()
             with database.connect(write=True) as c:
                 c.execute(
                     "INSERT INTO users(id,username,role,password_hash,owner_id,created) VALUES('p','parent','parent','!fixture','p',0)"
@@ -244,7 +244,7 @@ class RetentionTests(unittest.TestCase):
     def test_agent_retention_removes_old_usage_outbox_and_events(self):
         with tempfile.TemporaryDirectory() as directory:
             agent = Agent(Path(directory) / "a.db", "http://127.0.0.1:1")
-            old = (datetime.now(VIETNAM).date() - timedelta(days=30)).isoformat()
+            old = (datetime.now(VIETNAM).date() - timedelta(days=90)).isoformat()
             with agent.db.connect(write=True) as c:
                 agent.put(c, "identity", {"device_id": "fixture"})
                 agent.put(

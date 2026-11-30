@@ -13,6 +13,9 @@ DOMAIN_DATASET = tuple((f'{category.replace("_", "-")}-{number:03d}.example', ca
 # Verified school/government portals; a parent policy cannot remove these entries.
 SAFETY_DOMAINS = frozenset({'thquoixuan.hcm.edu.vn', 'moet.gov.vn',
                             'cuctreem.molisa.gov.vn'})
+DOH_ENDPOINTS = frozenset({'dns.google','cloudflare-dns.com','mozilla.cloudflare-dns.com',
+                           'dns.quad9.net','dns.nextdns.io'})
+DOH_CANARY = 'use-application-dns.net'
 
 
 def domain_name(value):
@@ -88,6 +91,8 @@ def decision(name, policy, at=None):
         return 'allow', 'safety_exception'
     if not policy.get("enabled"):
         return "allow", "disabled"
+    if name == DOH_CANARY or matches(name, DOH_ENDPOINTS):
+        return 'block', 'DNS bảo vệ: không dùng DNS riêng để bỏ qua quy tắc'
     if matches(name, policy.get("allow_domains", [])):
         return "allow", "allowlist"
     if matches(name, policy.get("block_domains", [])):

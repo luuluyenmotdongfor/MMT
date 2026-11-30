@@ -105,6 +105,8 @@ def set_rule(connection, device_id, app_id, rule, owner_id):
         (device_id, app_id, owner_id),
     ).fetchone()
     data = rule.model_dump()
+    data['process_name'] = data['process_name'] or row['name'].lower()
+    data['actor'] = 'Phụ huynh'
     connection.execute(
         """INSERT INTO application_rules VALUES(?,?,?) ON CONFLICT(device_id,app_id)
         DO UPDATE SET policy=excluded.policy""",

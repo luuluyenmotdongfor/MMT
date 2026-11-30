@@ -18,6 +18,7 @@ from mmt_family import RequestDetails, break_until, quota_suspended
 from ogk_crypto import local_seal, local_open
 from ogk_policy import verify_policy
 from mmt_common import digest
+from ogk_events import Event
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -28,6 +29,9 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 CREATE TABLE IF NOT EXISTS activity_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, state TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS event_outbox (
+    idempotency_key TEXT PRIMARY KEY, payload TEXT NOT NULL, created REAL NOT NULL
 );
 """
 
@@ -51,6 +55,7 @@ class Agent:
             for name, definition in {
                 "kind": "TEXT NOT NULL DEFAULT 'time'",
                 "app_id": "TEXT",
+                "feedback": "TEXT NOT NULL DEFAULT ''",
             }.items():
                 if name not in columns:
                     connection.execute(
@@ -170,7 +175,8 @@ class Agent:
     @staticmethod
     def put(connection, key, value):
         raw = json.dumps(value)
-        if key in ("identity", "policy", "policy_meta", "enrollment_pending", "clock_anchor"):
+        if key in ("identity", "policy", "policy_meta", "enrollment_pending", "clock_anchor",
+                   "report_cache", "audit_cache"):
             raw = local_seal(raw, "agent-setting:" + key)
         connection.execute(
             "INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -368,6 +374,7 @@ class Agent:
             return {
                 "paired": bool(identity.get("device_id"))
                 and not identity.get("needs_reenroll", False),
+                'policy_version': self.get(connection,'policy_meta',{}).get('version',0),
                 "name": identity.get("name", "Máy của con"),
                 "day": trusted_day,
                 "daily_seconds": base,
@@ -380,6 +387,8 @@ class Agent:
                 "last_sync": self.last_sync,
                 "error": self.error,
                 "requests": requests,
+                'report': self.get(connection,'report_cache',{}),
+                'audit': self.get(connection,'audit_cache',[]),
                 "offline_expired": policy.get("offline_expired", False),
                 "clock_warning": self.trusted_clock.suspect(),
                 "legacy_device_id": identity.get("legacy_device_id"),
@@ -403,6 +412,7 @@ class Agent:
                 "dns": self.dns.status()
                 if self.dns
                 else {"running": False, "port": 0, "error": ""},
+                "dns_warning": getattr(self, 'dns_warning', ''),
                 "applications": self.apps.snapshot()
                 if self.apps
                 else {"items": [], "error": "", "foreground": ""},
@@ -472,6 +482,10 @@ class Agent:
             self.fail_stop()
             return
         with self.lock:
+            if not self.snapshot()['paired']:
+                self.activity_state='awaiting_pair'
+                self.activity_clock.previous=None
+                return
             day = self.trusted_clock.day() if self.trusted_clock.anchor else today()
             if self.trusted_clock.suspect() and not self.clock_alerted:
                 with self.db.connect(write=True) as connection:
@@ -496,6 +510,7 @@ class Agent:
             seconds = int(self.fraction)
             self.fraction -= seconds
             # Measurement stays truthful even during the warning/relief interval.
+            was_locked = self.recorded_state == 'locked'
             with self.db.connect(write=True) as connection:
                 if seconds:
                     connection.execute(
@@ -512,6 +527,8 @@ class Agent:
                         "DELETE FROM activity_events WHERE id NOT IN (SELECT id FROM activity_events ORDER BY id DESC LIMIT 50)"
                     )
                     self.recorded_state = reason
+            if reason == 'locked' and not was_locked:
+                self.add_event('locked')
             if self.apps:
                 self.apps.observe(elapsed, reason)
 
@@ -560,19 +577,100 @@ class Agent:
                     details.app_id,
                 ),
             )
+        self.add_event('unlock_request')
         return request_id
+
+    def add_event(self, kind, subject=None, duration_sec=0):
+        """NT2: one validated seven-field event, encrypted until acknowledged."""
+        if self.gate and not self.gate.ready():
+            return
+        with self.db.connect(write=True) as c:
+            identity, policy = self.get(c,'identity',{}), self.get(c,'policy',{})
+            if not identity.get('device_id') or not policy.get('policy_id'):
+                return
+            event = Event(ts=datetime.fromtimestamp(self.trusted_clock.now(),timezone.utc),
+                          device_id=identity['device_id'],child_id=policy['child_id'],
+                          type=kind,subject=subject,duration_sec=duration_sec,
+                          policy_id=policy['policy_id'])
+            key=str(uuid4())
+            c.execute('INSERT INTO event_outbox VALUES(?,?,?)',
+                      (key,local_seal(event.model_dump_json(),'event:'+key),time.time()))
+
+    def erase_local(self):
+        """Wipe pending uploads and measurements before confirming remote erasure."""
+        with self.lock, self.db.connect(write=True) as c:
+            identity=self.get(c,'identity',{})
+            for table in ('usage','outbox','activity_events','event_outbox',
+                          'application_usage','applications','local_commands'):
+                if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
+                    c.execute(f'DELETE FROM {table}')
+            c.execute('DELETE FROM settings')
+            identity['name']='Máy của con'
+            self.put(c,'identity',identity)
+            self.put(c,'measurement_mode',self.mode)
+            self.active=False
+            self.fraction=0
+            self.activity_clock.previous=None
+            if self.enforcer:
+                self.enforcer.pending=None
+                self.enforcer.notice.send({})
+            if self.apps:
+                self.apps.previous=None
+                self.apps.fractions.clear()
+        import sqlite3
+        with sqlite3.connect(self.db.path) as c:
+            c.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+            c.execute('VACUUM')
+
+    def check_erasure(self, identity):
+        try:
+            status=self.http('/api/agent/erasure',token=identity['access_token'],method='GET')
+        except AgentError as error:
+            if error.status == 404:  # Server 2.1 compatibility during rolling upgrades.
+                return False
+            raise
+        if status.get('generation'):
+            self.erase_local()
+            self.http('/api/agent/erasure/ack',{'generation':status['generation']},identity['access_token'])
+            with self.db.connect(write=True) as c:
+                c.execute("DELETE FROM settings WHERE key='identity'")
+            self.fail_stop()
+            return True
+        return False
+
+    def authorize_uninstall(self, password):
+        with self.sync_lock:
+            identity=self.access_identity()
+            if not identity.get('device_id'):
+                raise AgentError('Thiết bị chưa ghép đôi.')
+            self.http('/api/agent/uninstall/authorize',{'password':password},identity['access_token'])
+            self.erase_local()
+            with self.db.connect(write=True) as c:
+                self.put(c,'uninstall_authorized_until',time.time()+600)
+            self.fail_stop()
 
     def sync(self):
         if self.gate and not self.gate.ready():
             self.fail_stop()
             return
         with self.sync_lock:
+            with self.db.connect() as c:
+                if not self.get(c,'identity',{}).get('device_id'):
+                    return
+            try:
+                credential=self.access_identity()
+                if self.check_erasure(credential):  # Before any upload; requires fresh consent to pair again.
+                    self.error='Dữ liệu đã xóa; cần phụ huynh ghép đôi và đồng ý lại.'
+                    return
+            except AgentError as error:
+                self.error=str(error)
+                return
             with self.db.connect(write=True) as connection:
                 identity = self.get(connection, "identity", {})
                 if not identity.get("device_id"):
                     return
                 day = self.trusted_clock.day() if self.trusted_clock.anchor else today()
-                start = (date.fromisoformat(day) - timedelta(days=29)).isoformat()
+                start = (date.fromisoformat(day) - timedelta(days=89)).isoformat()
                 connection.execute(
                     "UPDATE outbox SET status='expired' WHERE day<? AND status IN ('queued','pending')",
                     (day,),
@@ -592,6 +690,15 @@ class Agent:
             try:
                 identity = self.access_identity()
                 queue_error = ""
+                with self.db.connect() as c:
+                    events=[dict(r) for r in c.execute('SELECT * FROM event_outbox ORDER BY created LIMIT 200')]
+                if events:
+                    batch={'items':[{'idempotency_key':r['idempotency_key'],
+                       'event':json.loads(local_open(r['payload'],'event:'+r['idempotency_key']))} for r in events]}
+                    receipt=self.http('/api/agent/events/batch',batch,identity['access_token'])
+                    with self.db.connect(write=True) as c:
+                        for key in receipt['accepted']+receipt['duplicates']:
+                            c.execute('DELETE FROM event_outbox WHERE idempotency_key=?',(key,))
                 for row in queued:
                     payload = {
                         key: row[key]
@@ -625,7 +732,7 @@ class Agent:
                         else [],
                         "dns_running": state["dns"]["running"],
                         "dns_port": state["dns"]["port"],
-                        "dns_error": state["dns"]["error"][:180],
+                        "dns_error": (state["dns"]["error"] or state.get('dns_warning',''))[:180],
                         "transparency": state["transparency"] or None,
                         "policy_version": self.get_policy_version(),
                         "client_time": datetime.now(timezone.utc).isoformat(),
@@ -640,7 +747,12 @@ class Agent:
                     anchor = self.trusted_clock.update(result['server_time'])
                     with self.db.connect(write=True) as c:
                         self.put(c, 'clock_anchor', anchor)
+                granted=[]
                 with self.lock, self.db.connect(write=True) as connection:
+                    if 'child_report' in result:
+                        self.put(connection,'report_cache',result['child_report'])
+                    if 'child_audit' in result:
+                        self.put(connection,'audit_cache',result['child_audit'])
                     if policy is not None:
                         self.accept_policy(connection, policy, identity)
                         if self.apps:
@@ -652,10 +764,15 @@ class Agent:
                         (state['day'], result.get('used_seconds', policy['used_seconds'] if policy else 0)),
                     )
                     for row in result["requests"]:
+                        old = connection.execute('SELECT status FROM outbox WHERE id=?',(row['id'],)).fetchone()
+                        if old and row['status'] == 'approved' and old['status'] != 'approved':
+                            granted.append(row['id'])
                         connection.execute(
-                            "UPDATE outbox SET status=? WHERE id=?",
-                            (row["status"], row["id"]),
+                            "UPDATE outbox SET status=?,feedback=? WHERE id=?",
+                            (row["status"], row.get('feedback',''), row["id"]),
                         )
+                for _ in granted:
+                    self.add_event('override_granted')
                 self.last_sync, self.error = time.time(), queue_error
                 with self.lock:
                     if self.enforcer:

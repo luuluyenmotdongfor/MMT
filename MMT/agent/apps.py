@@ -35,6 +35,8 @@ class AppTracker:
         if self.day != today():
             self.day, self.previous, self.fractions = today(), None, {}
         if state != "active":
+            if self.previous and self.foreground_name:
+                self.agent.add_event('app_stop',self.foreground_name)
             self.previous = None
             self.foreground_name = ""
             return
@@ -46,10 +48,16 @@ class AppTracker:
             self.foreground_name = ""
             return
         if not app:
+            if self.previous and self.foreground_name:
+                self.agent.add_event('app_stop',self.foreground_name)
             self.previous = None
             self.foreground_name = ""
             return
         app_id = app["app_id"]
+        if self.previous != app_id:
+            if self.previous and self.foreground_name:
+                self.agent.add_event('app_stop',self.foreground_name)
+            self.agent.add_event('app_start',app['name'])
         self.foreground_name = app["name"]
         with self.db.connect(write=True) as connection:
             known = connection.execute(
@@ -92,7 +100,7 @@ class AppTracker:
         self.previous = app_id
 
     def payload(self):
-        start = (date.fromisoformat(today()) - timedelta(days=29)).isoformat()
+        start = (date.fromisoformat(today()) - timedelta(days=89)).isoformat()
         with self.db.connect() as connection:
             apps = [
                 dict(row)

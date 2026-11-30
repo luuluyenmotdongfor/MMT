@@ -148,6 +148,8 @@ class Enforcer:
             return False
 
     def finish(self, status, detail, cooldown=False):
+        if status == 'closed':
+            self.agent.add_event('blocked_app',self.pending['target']['name'])
         self.set_status(self.pending["id"], status, detail)
         self.pending = None
         self.notice.send({})
@@ -308,6 +310,7 @@ class Enforcer:
                     'title': f'Còn {threshold//60} phút dùng máy',
                     'description': 'Bố mẹ đặt thời gian dùng máy. Em hãy lưu bài; có thể xin thêm giờ.',
                     'actor': 'Phụ huynh'})
+                self.agent.add_event('quota_warning')
                 break
 
     def begin(self, command, state, mono):

@@ -117,9 +117,10 @@ class TCPHandler(socketserver.BaseRequestHandler):
 
 
 class DNSProxy:
-    def __init__(self, policy, port=53, upstream=("1.1.1.1", 53), on_block=None):
+    def __init__(self, policy, port=53, upstream=("1.1.1.1", 53), on_block=None, on_query=None):
         self.policy, self.port, self.upstream = policy, int(port), upstream
         self.on_block = on_block
+        self.on_query = on_query
         ipaddress.ip_address(upstream[0])
         if upstream[0] in ("127.0.0.1", "::1") and upstream[1] == port and port != 0:
             raise ValueError("DNS upstream cannot point to this listener")
@@ -185,6 +186,11 @@ class DNSProxy:
                     response.set_rcode(dns.rcode.REFUSED)
                 else:
                     name, policy = question.name.to_text().rstrip(".").lower(), self.policy()
+                    if self.on_query:
+                        try:
+                            self.on_query(name)
+                        except (ValueError, KeyError):
+                            pass
                     action, reason = decision(name, policy)
                     target = safe_target(name, policy)
                     if action == "block":

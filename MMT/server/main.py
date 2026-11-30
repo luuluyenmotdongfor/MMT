@@ -32,6 +32,8 @@ from ogk_crypto import encrypt
 from ogk_events import app_name
 from server.audit import context as audit_context, decode as decode_audit
 from server.security_routes import router as security_router
+from server.erasure import require_ack
+from server import reports
 
 COOKIE = "mmt_parent"
 limiter = RateLimit()
@@ -239,13 +241,14 @@ class TimeRequest(RequestDetails):
 
 class Decision(Body):
     approved: bool = Field(strict=True)
+    feedback: str = Field(default='', max_length=500)
 
 
 def valid_day(day):
     current = date.fromisoformat(today())
-    if not current - timedelta(days=29) <= day <= current:
+    if not current - timedelta(days=89) <= day <= current:
         raise HTTPException(
-            422, "Ngày phải nằm trong 30 ngày gần đây và không ở tương lai."
+            422, "Ngày phải nằm trong 90 ngày gần đây và không ở tương lai."
         )
 
 
@@ -333,6 +336,7 @@ def overview(request: Request, session=Depends(parent)):
         r["name"] = read_text(r["name"], f"devices:{r['device_id']}:name")
         if "reason" in r:
             r["reason"] = read_text(r["reason"], f"requests:{r['id']}:reason")
+            r['feedback'] = read_text(r['feedback'], f"requests:{r['id']}:feedback") if r.get('feedback') else ''
     week = []
     for i in range(7):
         day = (date.fromisoformat(start) + timedelta(days=i)).isoformat()
@@ -585,8 +589,9 @@ def decide(request_id: str, body: Decision, request: Request, session=Depends(pa
         if row["status"] != "pending" or row["day"] != today():
             raise HTTPException(409, "Yêu cầu đã được xử lý hoặc đã hết ngày.")
         connection.execute(
-            "UPDATE requests SET status=?,decided=? WHERE id=? AND device_id IN (SELECT id FROM devices WHERE owner_id=?)",
-            (status, time.time(), request_id, session["id"]),
+            "UPDATE requests SET status=?,decided=?,feedback=? WHERE id=? AND device_id IN (SELECT id FROM devices WHERE owner_id=?)",
+            (status, time.time(), encrypt(body.feedback, f'requests:{request_id}:feedback') if body.feedback else None,
+             request_id, session["id"]),
         )
         if body.approved and row["kind"] == "app":
             family.grant_app(connection, row)
@@ -602,7 +607,7 @@ def decide(request_id: str, body: Decision, request: Request, session=Depends(pa
             row["device_id"],
             "request_" + status,
             old_value={"status": row["status"], "request_id": request_id},
-            new_value={"status": status, "request_id": request_id},
+            new_value={"status": status, "request_id": request_id, "feedback": body.feedback},
         )
     return {"status": status}
 
@@ -618,6 +623,7 @@ def heartbeat(body: Heartbeat, request: Request, agent=Depends(device)):
     if agent["measurement_mode"] != "windows" and (body.applications or body.app_usage):
         raise HTTPException(409, "Hồ sơ demo không gửi dữ liệu ứng dụng Windows.")
     with db(request).connect(write=True) as connection:
+        require_ack(connection, agent['id'])
         expire_requests(connection)
         apps.ingest(connection, agent["id"], body.applications, body.app_usage)
         if body.transparency is not None:
@@ -670,12 +676,13 @@ def heartbeat(body: Heartbeat, request: Request, agent=Depends(device)):
         requests = [
             dict(row)
             for row in connection.execute(
-                "SELECT id,day,minutes,reason,status,kind,app_id FROM requests WHERE device_id=? ORDER BY created DESC LIMIT 100",
+                "SELECT id,day,minutes,reason,status,kind,app_id,feedback FROM requests WHERE device_id=? ORDER BY created DESC LIMIT 100",
                 (agent["id"],),
             )
         ]
         for r in requests:
             r["reason"] = read_text(r["reason"], f"requests:{r['id']}:reason")
+            r['feedback'] = read_text(r['feedback'], f"requests:{r['id']}:feedback") if r['feedback'] else ''
         latest = connection.execute('SELECT policy_version FROM devices WHERE id=? AND owner_id=?', (agent['id'],agent['owner_id'])).fetchone()[0]
         issued = connection.execute('SELECT changed_at FROM policy_revisions WHERE device_id=? AND version=?',
                                     (agent['id'],latest)).fetchone()
@@ -691,6 +698,12 @@ def heartbeat(body: Heartbeat, request: Request, agent=Depends(device)):
             "requests": requests,
             "commands": control.for_device(connection, agent["id"]),
             "server_time": datetime.now(timezone.utc),
+            'child_report': reports.summary(connection,agent['owner_id'],agent['child_id']),
+            'child_audit': [
+                {**{k:v for k,v in decode_audit(r).items() if k != 'ip_address'},'ip_address':'hidden-for-child'}
+                for r in connection.execute('SELECT * FROM audit_logs WHERE owner_id=? AND child_id=? ORDER BY id DESC LIMIT 30',
+                                            (agent['owner_id'],agent['child_id']))
+            ],
         }
 
 
@@ -704,6 +717,7 @@ def get_agent_policy(request: Request, agent=Depends(device)):
 def request_time(body: TimeRequest, request: Request, agent=Depends(device)):
     valid_day(body.day)
     with db(request).connect(write=True) as connection:
+        require_ack(connection, agent['id'])
         existing = connection.execute(
             "SELECT * FROM requests WHERE id=? AND device_id=?",
             (str(body.id), agent["id"]),

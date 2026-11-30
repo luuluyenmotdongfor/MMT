@@ -87,7 +87,7 @@ class Bridge:
 
     def set_feedback(self, requests):
         with self._lock:
-            self._feedback = [{'id': row['id'], 'status': row['status']}
+            self._feedback = [{'id': row['id'], 'status': row['status'], 'message': row.get('feedback','')[:300]}
                               for row in requests if row.get('status') in ('approved', 'rejected')][:20]
 
     def web_blocked(self, subject, reason, actor):

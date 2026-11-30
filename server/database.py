@@ -94,16 +94,23 @@ def create_database():
             "family_policy": "TEXT NOT NULL DEFAULT '{}'",
             "exception_policy": "TEXT NOT NULL DEFAULT '{}'",
             "transparency": "TEXT NOT NULL DEFAULT '{}'",
+            "weekday_seconds": "INTEGER",
+            "weekend_seconds": "INTEGER",
         }
         for name, definition in additions.items():
             if name not in columns:
                 connection.execute(
                     f"ALTER TABLE devices ADD COLUMN {name} {definition}"
                 )
+        connection.execute('UPDATE devices SET weekday_seconds=COALESCE(weekday_seconds,daily_seconds), weekend_seconds=COALESCE(weekend_seconds,daily_seconds)')
+        command_columns = {row[1] for row in connection.execute('PRAGMA table_info(commands)')}
+        if 'action' not in command_columns:
+            connection.execute("ALTER TABLE commands ADD COLUMN action TEXT NOT NULL DEFAULT 'lock'")
         columns = {row[1] for row in connection.execute("PRAGMA table_info(requests)")}
         for name, definition in {
             "kind": "TEXT NOT NULL DEFAULT 'time'",
             "app_id": "TEXT",
+            "feedback": "TEXT",
         }.items():
             if name not in columns:
                 connection.execute(
