@@ -1,6 +1,6 @@
 # OGK — sáu sơ đồ để chia việc và luyện vấn đáp
 
-**Đây là kiến trúc đích của đặc tả, chưa phải trạng thái checkpoint 0.6.0.** Mũi tên trong sơ đồ diễn tả luồng cần triển khai ở Giai đoạn 2; hiện trạng đối chiếu ở [GAP_ANALYSIS.md](GAP_ANALYSIS.md). Mermaid hiển thị ngay trên GitHub. `OS call` là LockWorkStation bình thường, không can thiệp cuộc gọi khẩn hoặc thành phần bảo vệ của Windows.
+**Sơ đồ mã sau Chặng 2.4 và bộ test Giai đoạn 3; các mốc thời gian/Windows native còn cần đo.** Hiện trạng và giới hạn đối chiếu ở [GAP_ANALYSIS.md](GAP_ANALYSIS.md). Mermaid hiển thị ngay trên GitHub. `OS call` là LockWorkStation bình thường, không can thiệp cuộc gọi khẩn hoặc thành phần bảo vệ của Windows.
 
 ## A. Kiến trúc tổng thể — ai làm gì?
 
@@ -8,7 +8,7 @@
 flowchart TB
   subgraph Child[Máy của trẻ · Windows 10/11]
     UI["Tray UI · phiên user · NT1, NT3, NT4, NT5"]
-    IPC["IPC nội bộ có token hoặc named pipe ACL"]
+    IPC["HTTP loopback IPC có token theo phiên"]
     SVC["OGK-Agent · Service SYSTEM · timer, app, DNS, policy"]
     DB["SQLite ProgramData · policy ký + event queue · ACL"]
     UI <--> IPC <--> SVC
@@ -24,7 +24,7 @@ flowchart TB
   DNS["Resolver của Windows"] --> |"127.0.0.1:53 UDP/TCP"| SVC
 ```
 
-Service không thể tự vẽ tray trong Session 0; UI user session xác nhận icon thật sự sẵn sàng trước khi Service xử lý. Cache và khóa nằm ở ACL phù hợp. DNS proxy chỉ lọc lưu lượng được hệ điều hành định tuyến qua nó. **Hiện tại:** `agent/main.py` chạy trong user session, DB ở `data/`, DNS port mặc định 5353; `web/` là giao diện, chưa có `dashboard/` riêng.
+Service không thể tự vẽ tray trong Session 0; UI user session xác nhận icon thật sự sẵn sàng trước khi Service xử lý. Cache và khóa nằm ở ACL phù hợp. DNS proxy chỉ lọc lưu lượng được hệ điều hành định tuyến qua nó. **Trong mã:** agent/service.py chạy LocalSystem, agent/tray.py ở phiên trẻ, agent/ipc.py token loopback, agent/local_store.py ProgramData/ACL, agent/dns_proxy.py cổng 53. Adapter DNS Windows chưa tự cấu hình.
 
 ## B. Ghép đôi và xác thực — ai đồng ý, token đi đâu?
 
@@ -37,12 +37,12 @@ sequenceDiagram
   participant S as OGK-Server
   participant DB as Server DB
   P->>D: Đăng nhập và xem phạm vi thu thập
-  D->>S: POST /enroll/codes + cookie/CSRF
+  D->>S: POST /api/parent/pair-codes + cookie/CSRF
   S->>DB: Hash mã 8 ký tự, TTL 10 phút, audit
   S-->>D: Mã ghép đôi và hạn dùng
   P->>A: Nhập mã trên máy trẻ, xác nhận thiết bị
   A->>A: Hiện giải thích phù hợp tuổi, ghi nhận đồng ý theo luồng áp dụng
-  A->>S: POST /enroll (code, fingerprint tối thiểu, enrollment_id)
+  A->>S: POST /api/agent/enroll (code, fingerprint, enrollment_id)
   S->>DB: Kiểm tra mã một lần, chủ sở hữu, đồng ý, chống replay
   S-->>A: device_id + access 15 phút + refresh xoay vòng + khóa verify policy
   A->>A: Lưu bí mật bằng DPAPI, chỉ bắt đầu khi tray hiện
@@ -52,7 +52,7 @@ sequenceDiagram
   A->>S: Refresh token khi hết hạn, token cũ bị thu hồi
 ```
 
-Mã ghép đôi **không tự nó** xác minh quyền giám hộ hay sự đồng ý hợp pháp. Phải thiết kế bằng chứng đồng ý có phạm vi và việc xử lý rút đồng ý/xóa dữ liệu. Đặc tả viện dẫn NĐ 13/2023 như rubric lịch sử; NĐ này đã hết hiệu lực từ 01/01/2026 theo [NĐ 356/2025, Điều 42](https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf); tham chiếu luật hiện hành là [Luật 91/2025, Điều 24](https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/7/91qh.signed.pdf). **Hiện tại:** `server/main.py` nhận token do agent tạo, không có refresh/version/HMAC/consent receipt.
+Mã ghép đôi **không tự nó** xác minh quyền giám hộ hay sự đồng ý hợp pháp. Phải thiết kế bằng chứng đồng ý có phạm vi và việc xử lý rút đồng ý/xóa dữ liệu. Đặc tả viện dẫn NĐ 13/2023 như rubric lịch sử; NĐ này đã hết hiệu lực từ 01/01/2026 theo [NĐ 356/2025, Điều 42](https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf); tham chiếu luật hiện hành là [Luật 91/2025, Điều 24](https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/7/91qh.signed.pdf). **Trong mã:** server/security_routes.py cấp device ID/access/refresh và consent receipt; server/policies.py HMAC; agent/core.py xác minh chữ ký/version. Tuổi và quyền đại diện phải xác minh ngoài đời.
 
 ## C. M1 — Gói DNS bị chặn và SafeSearch
 
@@ -87,7 +87,7 @@ sequenceDiagram
   end
 ```
 
-Một phản hồi NXDOMAIN riêng nó **không thể** mang thông điệp giao diện tới browser. Popup là thông báo riêng qua tray, không cam kết xác định tab nào tạo truy vấn (DNS resolver có thể gom/cache các query). DoH/VPN/đổi DNS/cached address có thể bypass; không mô tả đây là lọc nội dung HTTPS. Tổng đài **111 là số điện thoại**, hiển thị lối tiếp cận khẩn; các cổng trường và cứu hộ online phải được xác minh trước khi đưa vào miễn chặn bất biến. **Hiện tại:** `agent/dns_proxy.py` hỗ trợ UDP/TCP, NXDOMAIN và rewrite, nhưng chạy 5353 và chưa popup khi chặn DNS.
+Một phản hồi NXDOMAIN riêng nó **không thể** mang thông điệp giao diện tới browser. Popup là thông báo riêng qua tray, không cam kết xác định tab nào tạo truy vấn (DNS resolver có thể gom/cache các query). DoH/VPN/đổi DNS/cached address có thể bypass; không mô tả đây là lọc nội dung HTTPS. Tổng đài **111 là số điện thoại**, hiển thị lối tiếp cận khẩn; các cổng trường và cứu hộ online phải được xác minh trước khi đưa vào miễn chặn bất biến. **Trong mã:** DNSProxy UDP/TCP 53, IPC notice/tray; mmt_web.py có canary, endpoint DoH và SafeSearch. Cần chụp packet native và thử adapter.
 
 ## D. Policy, nhịp tim và ngoại tuyến
 
@@ -118,11 +118,11 @@ sequenceDiagram
     A->>L: Queue event có idempotency_key duy nhất
     A->>S: Khi online, POST /events/batch
     S->>S: UNIQUE(device_id, idempotency_key)
-    S-->>A: ACK từng event; tránh đếm hai lần
+    S-->>A: Xóa cache/ACK trước sync, hoặc ACK event
   end
 ```
 
-**Chính sách offline đề xuất:** sau 72 giờ mất mạng, fail-open với chặn/quota và thông báo rõ; không khóa vô hạn bằng một policy cũ. Khi tray mất, agent dừng toàn bộ theo NT1; ngoại lệ NT6 luôn ưu tiên. Tránh diễn giải WSS là bằng chứng lệnh đã thực thi: cần ACK sau quan sát OS. **Hiện tại:** sync/heartbeat 5 giây, WSS chỉ wake HTTP, UUID cho request và MAX cho usage; chưa event idempotency, version hoặc HMAC. Lệnh lock hiện có cảnh báo 30 giây nên không đạt <5 giây.
+**Chính sách offline hiện thực:** sau 72 giờ mất mạng, fail-open với chặn/quota và thông báo rõ; không khóa vô hạn bằng một policy cũ. Khi tray mất, agent dừng toàn bộ theo NT1; ngoại lệ NT6 luôn ưu tiên. Tránh diễn giải WSS là bằng chứng lệnh đã thực thi: cần ACK sau quan sát OS. **Trong mã:** agent/main.py heartbeat 60s và WSS wake; server/policies.py version/HMAC, server/migration21.py UNIQUE event; agent/core.py hỏi tombstone trước upload. agent/enforcement.py bỏ chờ 30s cho lệnh khẩn. Cần đo latency native Windows.
 
 ## E. Vòng đời đếm giờ, cảnh báo và chống chỉnh giờ
 
@@ -147,7 +147,7 @@ stateDiagram-v2
   Restricted --> [*]: tray mất thì agent dừng
 ```
 
-Idle, màn hình Windows khóa và ngủ máy không tăng thời gian; thời gian qua ngày được neo bằng mẫu giờ server mỗi heartbeat và monotonic khi offline, không cộng lại quota do lùi giờ ba tiếng. Cảnh báo 10/5/1 ở trước hạn; ân hạn 60 giây cho **quota**, còn lịch tuần có mốc hard deadline riêng để đạt ≤5 giây. `Restricted` là trạng thái quy tắc; LockWorkStation vẫn có thể được người dùng mở bằng tài khoản Windows, nên cần đánh giá lại điều kiện mà không tạo vòng khóa vô hạn. **Hiện tại:** `agent/activity.py` có monotonic delta và WTS locked, nhưng idle mặc định 60 giây, không có kiểm tra lùi giờ/đủ ba cảnh báo/ân hạn 60 giây.
+Idle, màn hình Windows khóa và ngủ máy không tăng thời gian; thời gian qua ngày được neo bằng mẫu giờ server mỗi heartbeat và monotonic khi offline, không cộng lại quota do lùi giờ ba tiếng. Cảnh báo 10/5/1 ở trước hạn; ân hạn 60 giây cho **quota**, còn lịch tuần có mốc hard deadline riêng để đạt ≤5 giây. `Restricted` là trạng thái quy tắc; LockWorkStation vẫn có thể được người dùng mở bằng tài khoản Windows, nên cần đánh giá lại điều kiện mà không tạo vòng khóa vô hạn. **Trong mã:** idle mặc định 300s, WTS lock, cảnh báo 10/5/1, grace 60s và TrustedClock. Deadline/sai số còn phải đo native Windows.
 
 ## F. RBAC và ranh giới dữ liệu NT1–NT6
 
@@ -173,4 +173,4 @@ flowchart TB
 | NT5 | Parent và child cùng nguồn số liệu, child xem audit luật (lọc dữ liệu người khác). |
 | NT6 | Quy tắc miễn chặn có ưu tiên cao nhất, không thể sửa qua dashboard; Windows gọi khẩn được giữ nguyên. |
 
-**Hiện tại:** một tài khoản parent và device bearer, không có `child-view/admin` hoặc owner query; event 7 trường, immutable allowlist và deletion chưa được hiện thực. Xem [gap analysis](GAP_ANALYSIS.md) để không nhầm sơ đồ đích là kết quả đã chạy.
+**Trong mã:** server/access.py RBAC/owner_id SQL, ogk_events.py bảy trường, mmt_web.py miễn chặn bất biến, server/erasure.py tombstone. Xóa local cần thiết bị reconnect và ACK.
