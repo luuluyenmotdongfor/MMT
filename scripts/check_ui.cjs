@@ -2,12 +2,12 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const root=require('path').resolve(__dirname,'..');
 function surface(name){
- const html=fs.readFileSync(`${root}/web/${name}.html`,'utf8');
+ const html=fs.readFileSync(`${root}/dashboard/${name}.html`,'utf8');
  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(ids).size,ids.length);
  const nodes=Object.fromEntries(ids.map(id=>['#'+id,{innerHTML:'',textContent:'',hidden:false,value:'',className:'',style:{setProperty(){}},classList:{toggle(){}},addEventListener(){},setAttribute(){},removeAttribute(){},showModal(){},close(){},reset(){}}]));
  const context=vm.createContext({document:{querySelector:s=>{assert(nodes[s],`missing HTML ID ${s}`);return nodes[s]},querySelectorAll:()=>[],addEventListener(){}},setInterval(){},setTimeout(){},clearTimeout(){},fetch:()=>new Promise(()=>{}),AbortSignal,Date,console,crypto:require('crypto').webcrypto});
  const scripts=[...html.matchAll(/<script defer src="\/assets\/([^"/]+)"/g)].map(m=>m[1]);
- for(const script of scripts)vm.runInContext(fs.readFileSync(`${root}/web/${script}`,'utf8'),context);
+ for(const script of scripts)vm.runInContext(fs.readFileSync(`${root}/dashboard/${script}`,'utf8'),context);
  return {context,nodes};
 }
 (async()=>{
@@ -21,7 +21,7 @@ function surface(name){
   if(page==='controls'){assert(html.includes('data-cancel-lock="456"'));assert(html.includes('data-lock="123"'));assert(html.includes('&lt;b&gt;unsafe'));}
   if(page==='web'){assert(html.includes('data-web-device="123"'));assert(html.includes('DNS'));}
   if(page==='family'){assert(html.includes('data-family="123"'));assert(html.includes('data-preset="9-11"'));}
-  if(page==='apps'){assert(html.includes('data-app-rule="'+app.app_id+'"'));assert(html.includes('Protected fixture'));assert(html.includes('SHA-256'));assert(html.includes('&lt;script&gt;bad'));}
+  if(page==='apps'){assert(html.includes('data-app-rule="'+app.app_id+'"'));assert(html.includes('Protected fixture'));assert(html.includes('SHA-256'));assert(!html.includes('&lt;script&gt;bad'),'NT2: executable path must not be rendered');}
   if(page==='reports'){assert(html.includes('67%'));assert(html.includes('33%'));assert(html.includes('Ứng dụng trong 7 ngày'));}
  }
  context.fixture.requests=[{id:'request-id',device_id:'123',kind:'app',app_id:app.app_id,minutes:10,name:'<img src=x>',day:'2026-11-03',reason:'<script>bad</script>',status:'pending'}];

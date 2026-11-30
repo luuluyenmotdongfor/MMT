@@ -1,0 +1,2 @@
+# Install from checkout root or with pip -r agent/requirements.txt.
+-r ../requirements.txt

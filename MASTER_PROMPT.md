@@ -1,202 +1,52 @@
-# MASTER PROMPT BÀN GIAO — MMT / Đồng Hành 0.6.0
+# MASTER PROMPT — Đồng Hành / OGK, sau Chặng 2.1 (0.7.0)
 
-Tôi chuyển sang tài khoản ChatGPT khác. Hãy tiếp tục dự án có sẵn, không dựng
-lại từ đầu. Đọc code và tài liệu thực tế trước khi quyết định. Bản bàn giao
-này cập nhật ngày 03/11/2026; trạng thái Git sau khi tôi push có thể mới hơn.
+Tiếp tục repo hiện hữu https://github.com/luuluyenmotdongfor/MMT. Đọc code trước khi sửa. Nền kiểm toán là commit14b7a41 (0.6.0); bản bàn giao0.7.0 chưa push, không đoán SHA mới. Đây là đồ án Mạng máy tính gồm Agent Windows, FastAPI Server và Dashboard; trả lời tiếng Việt cậu–tớ, giải thích đủ để nhóm3 người hiểu và vấn đáp.
 
-## Mục tiêu và cách làm việc
+## Quy trình bắt buộc mới nhất
 
-Tôi làm đồ án môn Mạng máy tính, được phép dùng AI nhưng nhóm phải hiểu để
-bảo vệ. Cần sản phẩm chạy được, tài liệu chạy/demo/kiến thức và lịch sử tiến độ.
+Giai đoạn 1 đã được duyệt. Giai đoạn 2 chia4 chặng; **2.1 đã triển khai và đang chờ xác nhận sang2.2**. Không tự sang chặng tiếp theo. Cuối mỗi chặng chạy toàn bộ tests, cập nhật docs/GAP_ANALYSIS.md, liệt kê file thay đổi, giao ZIP và dừng duyệt. Giai đoạn 3 là bộ nghiệm thu/benchmarkM1–M6; Giai đoạn 4 là bộ tài liệu nộp. Không bỏ test cũ để làm xanh suite. Không tuyên bố Windows/mobile chạy khi chỉ có fixture Linux.
 
-Trả lời tiếng Việt, xưng cậu–tớ. Tôi chưa quen terminal, đang dùng PowerShell.
-Hãy làm việc chủ động, giải thích ngắn gọn theo từng mốc. Không chờ tôi chạy
-check thủ công hoặc gửi ảnh để tiếp tục khi có thể kiểm tra tự động.
-Sau mỗi mốc ghi: đã làm gì, còn thiếu gì, % ước lượng và bằng chứng kiểm tra.
-Đừng nói “không có lỗi” chỉ vì test qua; đừng bịa kết quả Windows.
+Người dùng tự chép ZIP vào checkout Windows và git push. Không push GitHub trực tiếp. Không gửi dữ liệu/token/key lên bên thứ ba. Không đưa runtime DB, key, log, .venv hay .git vào ZIP. Giữ MASTER_PROMPT.md đồng bộ nguyên văn với khối details ở README.
 
-Quy trình tôi đã chọn: trợ lý tạo ZIP hoàn chỉnh → tôi giải nén vào checkout
-Windows → tôi chạy terminal và git push. **Không tự kết nối/push GitHub**.
-Giữ checkpoint ổn định; nếu phải dừng giữa chừng thì bỏ phần dở khỏi ZIP,
-ghi rõ việc còn lại. Không xin xác nhận lại những việc tôi đã giao.
+## Ràng buộc
 
-Tôi đã yêu cầu master prompt ngay ở mốc này. Giữ nội dung này đồng bộ trong
-MASTER_PROMPT.md và khối master prompt đầy đủ trên README, không trì hoãn đến
-cuối buổi nữa. Người tiếp theo phải tiếp tục từ source, không dựa vào ký ức chat.
+- NT1: tray luôn hiện, thông báo khởi động, giải thích dễ hiểu; mất tray phải fail-stop. Chặng 2.1 chưa có tray, không coi bản lab đã đạt NT1.
+- NT2: activity event chỉ7 trường ts/device_id/child_id/type/subject/duration_sec/policy_id; idempotency là metadata delivery.9 loại trong ogk_events.py. Subject basename app/eTLD+1; không URL/title/path/keylog/screenshot, không đọc nội dung.
+- NT3: xin giờ và báo chặn nhầm, log + phản hồi phụ huynh. NT4: chặn có lý do/ai đặt. NT5: trẻ cùng nguồn báo cáo + audit. NT6: trường/111/cứu hộ miễn chặn tuyệt đối, không chặn cuộc gọi khẩnOS.
+- Dataset≥200 và test50domain: chỉ miền công khai an toàn hoặc mô phỏng trung tính .example; không tên miền người lớn/độc hại thật.
+- Offline đã chốt fail-open chặn/quota sau72h, cảnh báo hai phía, NT6 luôn ưu tiên. NT1 fail-stop độc lập.
+- NĐ13/2023 giữ là rubric lịch sử; pháp lý hiện hành tham chiếu Luật91/2025 Điều24 và NĐ356/2025 Điều42. Consent receipt không tự chứng minh giám hộ/độ tuổi.
 
-## Repo và môi trường
+## Trạng thái 2.1
 
-- GitHub: https://github.com/luuluyenmotdongfor/MMT
-- Checkout của tôi: C:\Users\Lenovo\Projects\MMT, main theo dõi origin/main.
-- Python tôi đã xác nhận: 3.13.13; .venv\Scripts\python.exe.
-- Build/check tự động của trợ lý: Linux, Python 3.12.14.
-- Dependencies pin trong requirements-lock.txt. Python tối thiểu 3.11.
-- Gói hiện tại: MMT_0.6.0_checkpoint.zip, toàn bộ source, không cần cài lần lượt
-  các ZIP 0.3/0.4/0.5. Không chứa runtime DB, credentials, khóa TLS, .venv hay .git.
-- Bằng chứng push cuối trong chat: 0de717d, mốc 0.2. Những mốc mới được đưa
-  qua ZIP. Phải kiểm tra log/trạng thái thực trước khi nói GitHub đã có 0.6.
-- Không yêu cầu tôi gửi mật khẩu/token hoặc database thật vào chat.
-- Nếu chưa có source, nói rõ và xin ZIP hiện tại/đúng file cần thiết. Đừng
-  giả vờ đọc repo hoặc tự biến bản demo mới thành sự tiếp nối của code cũ.
+Đọc docs/PHASE_2_1.md, docs/VERIFICATION_2_1.md, docs/GAP_ANALYSIS.md và docs/ARCHITECTURE.md. Không dùng 79/100 checkpoint0.6 như tỷ lệ hoàn thành đặc tảDOCX mới.
 
-## Đề bài và phạm vi
+- users(parent/child-view/admin)→children→devices; FK/triggers và owner-filtered SQL; admin vận hành không tự xem dữ liệu trẻ.
+- scrypt N2^17/r8/p1, min10, khóa15 phút sau5 sai, IP10/phút. PBKDF2 chỉ verify legacy rồi nâng cấp. Cookie Secure mặc định/HttpOnly/Lax12h, CSRF cả setup/login, logout server-side. Dev HTTP chỉ tắt Secure bằng OGK_DEV_INSECURE_COOKIE=1 cùng host/client loopback.
+- Enrollment code8hex/10 phút, hai xác nhận rõ ràng, pseudonymous install fingerprint, consent scope/time/legal. Access900s/refresh30 ngày xoay vòng, replay thu hồi family; revoke gỡ thiết bị và WSS đang mở. Agent refresh tự động, mất quyền thì chờ ghép lại.
+- events7 trường + khóa delivery UNIQUE(device,key); schema9 types/eTLD+1 bằng PSL offline; batch idempotent; parent/child-view đọc cùng API. Chưa collector/queue9 event đầy đủ và dashboardF3 mới.
+- Policy tăngversion, expires72h, HMAC-SHA256 canonical; agent verify trướccache/restart và chốngrollback. Còn phải neo time/monotonic để chống lùi giờ ở2.2.
+- AES-GCM/AAD server với OGK_MASTER_KEY; agent Windows AES key bọcDPAPI, Linuxdev OGK_AGENT_KEY. Launcher giữ key bền trong data/secrets; không hardcode. NativeDPAPI chưa test trênWindows.
+- audit actor/role/time/IP/action/cũ/mới, AES choIP/cũ/mới, owner/child-filtered. Legacy audit ghi rõ unknown, không bịa dữ liệu.
+- web/ đã chuyển dashboard/; server/agent staticpaths cập nhật; requirements riêng trong agent/server trỏ bộ chungroot. Giữ launchers, HTTP/HTTPS/WSS, usage legacy/MAX, requests, apps/quota và DNS proxy cũ.
 
-Nguồn là các ảnh kiến trúc và UI thầy chiếu, chưa có rubric đầy đủ.
-UI không cần giống, cần chức năng. Thiết bị trẻ là **Windows 10/11**, không phải
-Android/iPhone. Phụ huynh dùng web trên điện thoại hoặc PC.
+## Nâng cấp và chạy
 
-Ảnh đề cập: agent Python Windows Service/SYSTEM, UI user-session, SQLite cache,
-screen time/app control/DNS; server FastAPI, HTTPS TLS1.2+, WebSocket lệnh nhanh,
-heartbeat; quota ngày/app/nhóm, lịch, path/hash/publisher signer, web theo
-domain/danh mục, SafeSearch/YouTube, xin giờ/mở app, nghỉ/bỏ quota/khóa,
-báo cáo, preset độ tuổi, minh bạch/đồng thuận và retention 30 ngày.
+Dừng processcũ, giữ data/, giải nén ZIP, setup.cmd (backup SQLite đường dẫn mặc định), run_demo.cmd hoặc run_windows.cmd/run_lan.cmd. Server0.7 tự migration; tài khoảncũ username=parent. Đăng nhập mật khẩu cũ để rehash; nếu<10 nhập mật khẩu mới. Token/sessioncũ không dùng tiếp. Parent chọn **ghép lại thiết bịcũ** và đúng hồsơtrẻ; child đồng ý rồi nhập mã. DeviceID/usage/rules giữ; mỗi devicecũ map một child riêng, không tự gộp tên.
 
-Chưa xác nhận thầy bắt buộc socket thuần ở phần nào, ý nghĩa chính xác của
-“nghỉ 15 phút”, quota theo thiết bị hay gộp nhiều máy, deadline/mẫu báo cáo.
-Ảnh không tự biến thành rubric. Đọc docs/REQUIREMENTS.md.
+Khóa và DB phải được bảo quản cùng phương ánrestore. Không dùng code 0.6 mở DBmới; rollback cả code + backuptrước migration. Không tự bỏ DB/key để chữa lỗi. DPAPI theo user không tự đọc được bởiSYSTEM;2.2 cần thiết kế chuyển quyền an toàn.
 
-Nguyên tắc: chạy công khai; không ảnh màn hình, keylog, đọc tin nhắn, tiêu đề
-tài liệu, lịch sử URL hay nội dung HTTPS; không remote shell tùy ý.
+CLI bootstrap local: python scripts/create_user.py --username ops --role admin (passwordgetpass). Server trực tiếp cần OGK_MASTER_KEY; launcher tự tạo/nạp. LoopbackHTTP chỉdev; LAN dùngHTTPS/CA. Hiện mới CA+hostname, chưa leaf/SPKI pinning.
 
-## Trạng thái thực tế 0.6
+## Kiểm thử
 
-Tiến độ nội bộ **79/100, làm tròn khoảng 80%**, bảng trọng số ở
-docs/PROJECT_STATUS.md. Đây không phải điểm của thầy hoặc tỷ lệ native test.
+python scripts/verify.py chạy **128 unit +49 nhóm integration (37 cũ +12 mới)** và DOMstubNode nếu có. Tests dùng DBtạm/keyngẫu nhiên; HTTPS/WSS/DNS socket thật vớifixture, không native lock/close. Test DPAPI mock chỉ kiểm tra envelope/AES. Không thay thế Windows/mobile/đoM4. Tests security mới ở tests/test_security21.py và tests/check_security21.py. Versionapp0.7.0 khác migrationschema2.1.
 
-Đã có:
+## Bốn chặng và việc tiếp theo
 
-1. Parent password/session/CSRF/Origin/TrustedHost, pairing 8 hex một lần 10 phút,
-   device bearer token, SQLite WAL và additive migration.
-2. Hai profile tách biệt: demo dùng nút; Windows tự đo active/idle bằng Win32.
-   Cache/outbox và tổng ngày MAX chống cộng trùng, UTC+7.
-3. Khóa khi hết quota opt-in, lịch máy; lệnh khóa từ parent, UUID/TTL 120 giây,
-   cảnh báo desktop 30 giây, hủy/ACK và trạng thái requested/locked/unconfirmed.
-4. Executable path/SHA-256, foreground app usage; quota/chặn/lịch từng app,
-   quota nhóm; recheck PID+creation time/path/hash/user/session/critical trước
-   khi đóng một tiến trình đã quan sát. Browser/agent/terminal/editor được bảo vệ.
-5. Xin thêm tổng giờ và xin mở app. Duyệt app cho một khoảng thời gian thực
-   từ lúc duyệt, hết hạn chậm nhất 0:00; không cộng vào tổng quota máy.
-6. Pause tính giờ/auto enforcement 15 phút, bỏ quota thời lượng hôm nay, resume.
-7. DNS proxy UDP/TCP thật, suffix allow/block, danh mục domain tự nhập và lịch,
-   SafeSearch Google .com/.com.vn, YouTube Restricted Strict qua CNAME đúng host.
-8. HTTPS LAN 8443/certificates, WSS xác thực để wake HTTP sync, reconnect và fallback 5 giây.
-9. Parent dashboard nhiều trang, UI con xem giờ/rules/requests/tuần/app,
-   hồ sơ tuổi/preset, màn hình giải thích/xác nhận đọc có thể thay đổi.
-10. Audit quản lý có phân trang/filter; cleanup 30 ngày lúc start và mỗi giờ.
-    Setup backup DB vào data/backups; verify.py và tài liệu demo/bảo vệ.
+2.1 dữ liệu/auth/consent/tokens/policycrypto/audit — xong, **chờ người dùng duyệt2.2**.
+2.2 Service/tray fail-stop/IPC/ACL, F1 lịch7×48/quota weekday-weekend/idle300/warnings10-5-1/grace60/monotonic, heartbeat60/pinning/urgentpath, nềnNT6.
+2.3 DNS53/app matching + popupactor,6nhóm/200miềnan toàn/SafeSearch, NT3–NT6, eventcollector/queue/report parent-child/retention90/deletion/mobile.
+2.4 DoH/DNStamper, CSV/PDF, uninstall hợp pháp, seed/demo, tích hợp/cấu trúc nộp.
 
-## File và kiến trúc cần đọc
-
-Đọc theo thứ tự:
-
-1. docs/PROJECT_STATUS.md, README.md, MASTER_PROMPT.md, AGENTS.md.
-2. docs/ARCHITECTURE.md, REQUIREMENTS.md, FAMILY_RULES.md, NETWORK_DNS.md.
-3. docs/SETUP_WINDOWS.md, DEMO_AND_DEFENSE.md, ROADMAP.md.
-4. Code liên quan và tests; git status/diff/log nếu có checkout.
-
-- server/main.py: API/auth/policy/enroll/heartbeat/request/report/audit.
-- server/database.py: schema và migration; mmt_common.py: SQLite transaction.
-- server/control.py, agent/enforcement.py: durable commands, TTL, countdown/ACK.
-- agent/core.py: identity/cache/outbox/counters/sync/snapshot.
-- agent/main.py: local child API, tick/sync/WS/retention loops.
-- agent/windows_activity.py, activity.py: native input/session và bộ đếm.
-- agent/windows_apps.py, apps.py; server/apps.py: catalog/hash/usage/app rules.
-- mmt_rules.py: lịch tuần, UTC+7, qua đêm; mmt_family.py/server/family.py:
-  nhóm/preset/exceptions/grants.
-- mmt_web.py, agent/dns_proxy.py: domain policy và UDP/TCP sockets.
-- server/push.py, agent/push.py: WS wakeup; không dùng WS làm kho state duy nhất.
-- mmt_retention.py: DELETE logic 30 ngày.
-- scripts/run_demo.py: launcher; create_certificate.py: lab CA + leaf;
-  backup_data.py/setup_env.py: backup và cài môi trường.
-- web/: HTML/CSS/vanilla JS; không có npm build bắt buộc.
-- scripts/check_*.py, tests/: kiểm tra; verify.py chạy bộ đầy đủ.
-
-Server một worker. Parent poll 2 giây, child poll 1 giây, agent heartbeat 5 giây hoặc WS wake.
-Online nếu heartbeat gần nhất dưới 15 giây. Chạy mặc định HTTP/WS loopback 8000;
-LAN HTTPS/WSS 8443; local UI con luôn 127.0.0.1:8765. DNS mặc định 127.0.0.1:5353.
-DB Windows: data/agent-windows.sqlite3; demo: data/agent.sqlite3; server: data/server.sqlite3.
-
-## Quy tắc không được làm mất khi sửa
-
-- Không trộn thời gian demo và đo Windows; nâng DB cũ phải giữ identity/account.
-- Usage gửi tổng, server lấy MAX; cấp giờ/request/command có UUID và transaction.
-- Lưu requested TRƯỚC native call; restart không gọi lặp thao tác có thể đã chạy.
-  LockWorkStation trả thành công chưa có nghĩa Windows đã khóa; phải quan sát WTS.
-- Không thực thi khi popup chưa ACK hiển thị; bảo toàn hoãn/cooldown của bản lab.
-- Lịch: đầu bao gồm, cuối không; qua đêm thuộc ngày bắt đầu; ngày UTC+7.
-- App grant chỉ miễn rule riêng/nhóm của hash đó, không bỏ tổng quota/lịch máy.
-  Bỏ quota hôm nay không bỏ block/lịch/DNS. Pause 15 phút dừng đo/auto rules.
-- Xác nhận đọc giải thích không tự tắt rules và không phải xác minh pháp lý.
-- HTTPS phải xác minh CA + hostname; không dùng verify=False, không token trong URL.
-- Không tự sửa DNS/firewall/certificate trust trên máy người dùng.
-- Không commit DB/token/privatekey/venv/logs/ZIP. Backup cũng chứa thông tin riêng.
-
-## Bằng chứng kiểm thử
-
-Linux/Python 3.12.14:
-
-- 100 unit tests PASS.
-- check_m2:11 nhóm (gồm 5 M1); v03:3; v04:6; v05:6; v06:4; family:7.
-  Tổng 37 nhóm HTTP/network. Không cộng M1 hai lần.
-- DNS UDP/TCP dùng socket thật và upstream fixture; HTTPS/WSS dùng Uvicorn thật,
-  có kiểm tra sai token/Origin/CA/hostname, watcher wake và reconnect.
-- Node/DOM stub kiểm tra tất cả parent/con pages, escaping và editor lịch.
-- JS syntax, Python compile, pip check, git diff check và backup DB fixture PASS.
-- Native Win32 input/lock/terminate/Tk trong test là fixture. Chưa kiểm tra bố cục
-  trình duyệt thật, Windows actions 0.4+, phone CA/firewall hay DNS Internet end-to-end.
-- Người dùng từng gửi M1 5/5 Windows Python 3.13.13 và báo 0.2/0.3 chạy; không dùng
-  đó làm bằng chứng 0.6 đã được xác nhận trên Windows.
-
-Lệnh dành cho người phát triển, không phải gate bắt tôi check thủ công:
-.\.venv\Scripts\python.exe scripts\verify.py
-Linux dùng Python của môi trường có requirements-lock.txt.
-verify.py tự mở dịch vụ/DB/cổng tạm, không khóa máy hay đóng app thật.
-Nếu không có Node thì nêu rõ DOM stub chưa chạy trong lần đó.
-
-## Còn thiếu và ưu tiên tiếp theo
-
-1. Windows Service/SYSTEM + tray/user UI + IPC xác thực, start/recovery/uninstall.
-   Chưa có bản dở trong ZIP. Không chạy nguyên agent user-session dưới SYSTEM và
-   nhận là đã giải quyết session isolation.
-2. Kiểm chứng native Windows và trình duyệt/điện thoại thật khi có môi trường;
-   sửa lỗi bằng chứng cụ thể, giữ đường thoát khi testing.
-3. Authenticode/publisher identity và xử lý app update/UWP/shared host. Hiện hash
-   thay đổi tạo app mới; bảo vệ theo tên file của lab còn có thể bị lợi dụng.
-4. DNS triển khai/khôi phục hệ thống, IPv6/DoH/VPN, nguồn danh mục có giấy phép.
-   Chưa có dataset phân loại Internet; chưa chống bypass.
-5. Installer/autostart, hardening/lifecycle như revoke/đổi mật khẩu/multiple
-   parents/shared child quota chỉ thêm nếu phù hợp phạm vi/rubric.
-6. Báo cáo nộp môn, phân công thành viên và slide sau khi biết thông tin nhóm/mẫu.
-
-App controller hiện đóng sau khi khởi chạy và cảnh báo, không kernel block.
-Active/idle có thể bỏ video không thao tác. “Nghỉ 15 phút” không ép con rời máy.
-Retention là 30 ngày lịch khi app chạy; profile/catalog/policy/backup không bị dọn,
-không secure erase. Đây là giới hạn phải nói rõ khi bảo vệ.
-
-## Lệnh cập nhật cho tôi
-
-Dừng launcher cũ bằng Ctrl+C; nếu hỏi Y/N thì Y, Enter, chờ PS>.
-ZIP được tải vào Downloads, thao tác ở checkout đã có:
-
-cd C:\Users\Lenovo\Projects\MMT
-Expand-Archive -LiteralPath "$HOME\Downloads\MMT_0.6.0_checkpoint.zip" -DestinationPath . -Force
-.\setup.cmd
-
-Setup phải thành công rồi mới commit/push/chạy. Nếu filename thêm (1), sửa cho đúng.
-ZIP không đè runtime DB; khi khởi động có additive migration và retention.
-Setup backup DB mặc định vào data/backups trước cập nhật.
-
-git status --short
-git add .
-git commit -m "feat: complete 0.6 network and family checkpoint with handover"
-git push
-.\run_windows.cmd
-
-Không yêu cầu git init lại hoặc push --force. Không nói “đã push” khi mới tạo ZIP.
-Giữ cửa sổ launcher mở; nó tự mở parent và child. run_demo.cmd là mode bằng nút,
-run_lan.cmd là HTTPS LAN (đọc NETWORK_DNS trước khi cấu hình trust/firewall).
-
-Hãy bắt đầu bằng việc xác định source/checkpoint đang có, nêu ngắn phần còn
-thiếu phù hợp ưu tiên, rồi tiếp tục công việc có thể làm. Sau mốc mới, cập nhật
-tài liệu/2 bản master, kiểm tra, gửi ZIP và lệnh push. Nếu thiếu dữ liệu cần thiết,
-chỉ hỏi đúng thông tin không thể suy ra, đừng bịa phần đã hoàn thành.
+Giữ rõ ranh giới: hiện retentionlegacy30 ngày; event/auditmới chưa cleanup90; gỡdevice là revocation, không xóa toàn bộ dữ liệu; DNS5353 chưa OSrouting/popupsweb/NT6 bất biến; idle60/nhắc30s làcodecũ; chưaService/tray/benchmarkM4. Không nói toànF1–F5 hoặc toànNT đã đạt.

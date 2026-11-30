@@ -1,4 +1,5 @@
 """SQLite schema. Runtime DB files stay outside Git."""
+
 import os
 from mmt_common import Database, ROOT
 
@@ -72,29 +73,45 @@ CREATE TABLE IF NOT EXISTS audit_events (
 
 
 def create_database():
+    from ogk_crypto import key_from_env
+
+    key_from_env()
     database = Database(os.getenv("MMT_SERVER_DB", ROOT / "data/server.sqlite3"))
     database.initialize(SCHEMA)
     # Additive migration: preserve the user's 0.2 account, pairing, quotas and usage.
     with database.connect(write=True) as connection:
         columns = {row[1] for row in connection.execute("PRAGMA table_info(devices)")}
-        additions = {"measurement_mode": "TEXT NOT NULL DEFAULT 'demo'",
-                     "activity_state": "TEXT NOT NULL DEFAULT 'unknown'", "idle_seconds": "INTEGER",
-                     "lock_on_limit": "INTEGER NOT NULL DEFAULT 0",
-                     "control_ready": "INTEGER NOT NULL DEFAULT 0",
-                     "control_status": "TEXT NOT NULL DEFAULT 'Agent chưa hỗ trợ điều khiển.'",
-                     "schedule_policy": "TEXT NOT NULL DEFAULT '{}'",
-                     "web_policy": "TEXT NOT NULL DEFAULT '{}'",
-                     "dns_status": "TEXT NOT NULL DEFAULT '{}'",
-                     "family_policy": "TEXT NOT NULL DEFAULT '{}'",
-                     "exception_policy": "TEXT NOT NULL DEFAULT '{}'",
-                     "transparency": "TEXT NOT NULL DEFAULT '{}'"}
+        additions = {
+            "measurement_mode": "TEXT NOT NULL DEFAULT 'demo'",
+            "activity_state": "TEXT NOT NULL DEFAULT 'unknown'",
+            "idle_seconds": "INTEGER",
+            "lock_on_limit": "INTEGER NOT NULL DEFAULT 0",
+            "control_ready": "INTEGER NOT NULL DEFAULT 0",
+            "control_status": "TEXT NOT NULL DEFAULT 'Agent chưa hỗ trợ điều khiển.'",
+            "schedule_policy": "TEXT NOT NULL DEFAULT '{}'",
+            "web_policy": "TEXT NOT NULL DEFAULT '{}'",
+            "dns_status": "TEXT NOT NULL DEFAULT '{}'",
+            "family_policy": "TEXT NOT NULL DEFAULT '{}'",
+            "exception_policy": "TEXT NOT NULL DEFAULT '{}'",
+            "transparency": "TEXT NOT NULL DEFAULT '{}'",
+        }
         for name, definition in additions.items():
             if name not in columns:
-                connection.execute(f"ALTER TABLE devices ADD COLUMN {name} {definition}")
+                connection.execute(
+                    f"ALTER TABLE devices ADD COLUMN {name} {definition}"
+                )
         columns = {row[1] for row in connection.execute("PRAGMA table_info(requests)")}
-        for name, definition in {"kind": "TEXT NOT NULL DEFAULT 'time'", "app_id": "TEXT"}.items():
+        for name, definition in {
+            "kind": "TEXT NOT NULL DEFAULT 'time'",
+            "app_id": "TEXT",
+        }.items():
             if name not in columns:
-                connection.execute(f"ALTER TABLE requests ADD COLUMN {name} {definition}")
+                connection.execute(
+                    f"ALTER TABLE requests ADD COLUMN {name} {definition}"
+                )
         connection.execute("""INSERT OR IGNORE INTO audit_events(device_id,action,detail,at,legacy_id)
             SELECT device_id,action,detail,at,id FROM control_audit""")
+    from server.migration21 import migrate
+
+    migrate(database)
     return database

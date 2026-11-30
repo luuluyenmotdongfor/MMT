@@ -1,4 +1,5 @@
 """Local child UI and two loops: counter every second, heartbeat every 5 seconds."""
+
 import asyncio
 from contextlib import asynccontextmanager
 import hmac
@@ -9,7 +10,7 @@ from urllib.parse import urlparse
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from agent.core import Agent, AgentError
@@ -41,14 +42,27 @@ async def sync_loop(agent, wake):
 async def lifespan(app):
     url = os.getenv("MMT_SERVER_URL", "http://127.0.0.1:8000").rstrip("/")
     parsed = urlparse(url)
-    if (parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.path
-            or parsed.query or parsed.fragment or
-            (parsed.scheme == "http" and parsed.hostname not in ("127.0.0.1", "localhost"))):
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.hostname
+        or parsed.username
+        or parsed.path
+        or parsed.query
+        or parsed.fragment
+        or (
+            parsed.scheme == "http"
+            and parsed.hostname not in ("127.0.0.1", "localhost")
+        )
+    ):
         raise ValueError("Use HTTPS for a remote server; HTTP is limited to loopback.")
     mode = os.getenv("MMT_ACTIVITY_MODE", "demo")
     database_name = "agent-windows.sqlite3" if mode == "windows" else "agent.sqlite3"
-    app.state.agent = Agent(os.getenv("MMT_AGENT_DB", ROOT / "data" / database_name), url,
-                           mode=mode, idle_seconds=int(os.getenv("MMT_IDLE_SECONDS", "60")))
+    app.state.agent = Agent(
+        os.getenv("MMT_AGENT_DB", ROOT / "data" / database_name),
+        url,
+        mode=mode,
+        idle_seconds=int(os.getenv("MMT_IDLE_SECONDS", "60")),
+    )
     if mode == "windows":
         from agent.apps import AppTracker
         from agent.windows_apps import WindowsApplications
@@ -56,22 +70,30 @@ async def lifespan(app):
         from agent.notice import DesktopNotice
         from agent.windows_control import lock_workstation
         from agent.dns_proxy import DNSProxy
+
         notice = DesktopNotice()
         app.state.agent.apps = AppTracker(app.state.agent, WindowsApplications())
         app.state.agent.enforcer = Enforcer(app.state.agent, notice, lock_workstation)
         notice.start()
         port = int(os.getenv("MMT_DNS_PORT", "5353"))
         if port:
-            app.state.agent.dns = DNSProxy(app.state.agent.web_policy, port=port,
-                upstream=(os.getenv("MMT_DNS_UPSTREAM", "1.1.1.1"), 53))
+            app.state.agent.dns = DNSProxy(
+                app.state.agent.web_policy,
+                port=port,
+                upstream=(os.getenv("MMT_DNS_UPSTREAM", "1.1.1.1"), 53),
+            )
             app.state.agent.dns.start()
     app.state.csrf = secrets.token_urlsafe(24)
     cleanup(app.state.agent.db, "agent")
     from agent.push import watch
+
     wake = asyncio.Event()
-    tasks = [asyncio.create_task(counter_loop(app.state.agent)), asyncio.create_task(sync_loop(app.state.agent, wake)),
-             asyncio.create_task(watch(app.state.agent, wake)),
-             asyncio.create_task(retention_loop(app.state.agent.db, "agent"))]
+    tasks = [
+        asyncio.create_task(counter_loop(app.state.agent)),
+        asyncio.create_task(sync_loop(app.state.agent, wake)),
+        asyncio.create_task(watch(app.state.agent, wake)),
+        asyncio.create_task(retention_loop(app.state.agent.db, "agent")),
+    ]
     try:
         yield
     finally:
@@ -84,9 +106,13 @@ async def lifespan(app):
             await asyncio.to_thread(app.state.agent.dns.close)
 
 
-app = FastAPI(title="MMT - Child Agent", lifespan=lifespan, docs_url=None, redoc_url=None)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
-app.mount("/assets", StaticFiles(directory=ROOT / "web"), name="assets")
+app = FastAPI(
+    title="MMT - Child Agent", lifespan=lifespan, docs_url=None, redoc_url=None
+)
+app.add_middleware(
+    TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
+)
+app.mount("/assets", StaticFiles(directory=ROOT / "dashboard"), name="assets")
 
 
 @app.middleware("http")
@@ -100,11 +126,14 @@ async def browser_headers(request, call_next):
 
 def protected(request: Request):
     same_origin(request)
-    if not hmac.compare_digest(request.headers.get("x-csrf-token", ""), request.app.state.csrf):
+    if not hmac.compare_digest(
+        request.headers.get("x-csrf-token", ""), request.app.state.csrf
+    ):
         raise HTTPException(403, "Hãy tải lại trang của con rồi thử lại.")
 
 
 class Pair(BaseModel):
+    child_acknowledged: bool = Field(strict=True)
     code: str = Field(pattern=r"^[0-9A-Fa-f]{8}$")
 
 
@@ -123,12 +152,13 @@ class Acknowledgement(BaseModel):
 @app.exception_handler(AgentError)
 async def agent_error(request, error):
     from fastapi.responses import JSONResponse
+
     return JSONResponse(status_code=400, content={"detail": str(error)})
 
 
 @app.get("/", include_in_schema=False)
 def index():
-    return FileResponse(ROOT / "web/child.html")
+    return FileResponse(ROOT / "dashboard/child.html")
 
 
 @app.get("/api/state")
@@ -138,7 +168,7 @@ def state(request: Request):
 
 @app.post("/api/pair", dependencies=[Depends(protected)])
 def pair(body: Pair, request: Request):
-    request.app.state.agent.pair(body.code.upper())
+    request.app.state.agent.pair(body.code.upper(), body.child_acknowledged)
     return {"ok": True}
 
 
@@ -150,7 +180,11 @@ def timer(body: Timer, request: Request):
 
 @app.post("/api/requests", dependencies=[Depends(protected)])
 def request_time(body: ExtraTime, request: Request):
-    return {"id": request.app.state.agent.add_request(body.minutes, body.reason, body.kind, body.app_id)}
+    return {
+        "id": request.app.state.agent.add_request(
+            body.minutes, body.reason, body.kind, body.app_id
+        )
+    }
 
 
 @app.post("/api/transparency", dependencies=[Depends(protected)])

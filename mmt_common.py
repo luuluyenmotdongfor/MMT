@@ -1,4 +1,5 @@
 """Shared SQLite helpers; lab calendar days use Vietnam time (UTC+7)."""
+
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -27,6 +28,7 @@ class Database:
         connection = sqlite3.connect(self.path, timeout=10)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("PRAGMA secure_delete=ON")
         try:
             if write:
                 connection.execute("BEGIN IMMEDIATE")

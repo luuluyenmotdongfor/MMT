@@ -1,5 +1,7 @@
 """WebSocket invalidation channel; durable state remains in SQLite/HTTP."""
+
 import asyncio
+import time
 from starlette.websockets import WebSocketDisconnect
 
 
@@ -28,7 +30,7 @@ class PushHub:
                 event.set()
 
 
-async def serve(websocket, device_id, hub):
+async def serve(websocket, device_id, hub, authorized=lambda: True):
     event = hub.subscribe(device_id)
     if event is None:
         await websocket.close(code=1008)
@@ -36,11 +38,17 @@ async def serve(websocket, device_id, hub):
     try:
         await websocket.accept()
         await websocket.send_json({"type": "sync"})
+        last_keepalive = time.monotonic()
         while True:
+            if not authorized():
+                await websocket.close(code=1008)
+                return
             received = asyncio.create_task(websocket.receive())
             changed = asyncio.create_task(event.wait())
             try:
-                done, _ = await asyncio.wait([received, changed], timeout=20, return_when=asyncio.FIRST_COMPLETED)
+                done, _ = await asyncio.wait(
+                    [received, changed], timeout=1, return_when=asyncio.FIRST_COMPLETED
+                )
                 if received in done:
                     message = received.result()
                     if message["type"] == "websocket.disconnect":
@@ -51,11 +59,13 @@ async def serve(websocket, device_id, hub):
                 if changed in done:
                     event.clear()
                     await websocket.send_json({"type": "sync"})
-                elif not done:
+                elif not done and time.monotonic() - last_keepalive >= 20:
                     await websocket.send_json({"type": "keepalive"})
+                    last_keepalive = time.monotonic()
             finally:
                 for task in (received, changed):
-                    if not task.done(): task.cancel()
+                    if not task.done():
+                        task.cancel()
                 await asyncio.gather(received, changed, return_exceptions=True)
     except (OSError, RuntimeError, WebSocketDisconnect):
         pass
