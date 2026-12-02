@@ -1,0 +1,3 @@
+# Python caches anywhere in the checkout, including outside the nested MMT app.
+__pycache__/
+*.py[cod]
