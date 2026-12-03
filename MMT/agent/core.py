@@ -1,5 +1,6 @@
 """Persistent counters and HTTP sync. Optional Windows lock controller is attached by main."""
 
+from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 import json
 import os
@@ -618,7 +619,7 @@ class Agent:
                 self.apps.previous=None
                 self.apps.fractions.clear()
         import sqlite3
-        with sqlite3.connect(self.db.path) as c:
+        with closing(sqlite3.connect(self.db.path)) as c, c:
             c.execute('PRAGMA wal_checkpoint(TRUNCATE)')
             c.execute('VACUUM')
 

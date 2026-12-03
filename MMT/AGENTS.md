@@ -23,7 +23,7 @@ test results take precedence over old chat summaries.
 ## Scope and safeguards
 
 Target child Windows 10/11; the parent's phone uses the web dashboard.
-The current implementation is a user-session agent, not a Windows Service.
+Current branch: LocalSystem service and a visible tray in the user session; see docs/NGHIEM_THU.md for the scope of verification.
 Keep manual demo and Windows identities/databases separate.
 
 No covert monitoring, screenshots, keystroke/message/content collection,
@@ -43,7 +43,7 @@ This lab is bypassable; do not describe it as tamper-resistant.
 FastAPI/Uvicorn, SQLite WAL, vanilla HTML/CSS/JS. HTTP loopback default;
 optional TLS LAN and authenticated WebSocket wakeup with HTTP heartbeat fallback.
 DNS uses real UDP/TCP sockets and dnspython parsing. Only requests routed through
-the proxy are filtered; no global categorization database is bundled.
+the proxy are filtered; agent/catalog/domains.csv supplies six coursework categories.
 
 Use `python scripts/verify.py` for automated regression, preferably in a fresh
 environment installed from requirements-lock.txt. It uses temporary databases

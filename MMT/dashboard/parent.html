@@ -1,6 +1,20 @@
 <!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Đồng Hành · Phụ huynh</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/assets/app.css"><script defer src="/assets/common.js"></script><script defer src="/assets/parent_rules.js"></script><script defer src="/assets/parent_web.js"></script><script defer src="/assets/parent_family.js"></script><script defer src="/assets/parent_audit.js"></script><script defer src="/assets/parent.js"></script></head>
 <body>
+<script defer src="/assets/vendor/htmx.min.js"></script>
+<dialog id="viewer-dialog" aria-labelledby="viewer-title">
+  <h2 id="viewer-title">Tạo tài khoản xem báo cáo</h2>
+  <form id="viewer-form">
+    <label for="viewer-child">Hồ sơ của con</label>
+    <select id="viewer-child" required hx-get="/dashboard/child-options" hx-trigger="loadChildren" hx-swap="innerHTML"></select>
+    <label for="viewer-name">Tên đăng nhập</label>
+    <input id="viewer-name" required pattern="[A-Za-z0-9_.\-]{3,40}" autocomplete="off">
+    <label for="viewer-password">Mật khẩu (ít nhất 10 ký tự)</label>
+    <input id="viewer-password" type="password" required minlength="10" maxlength="128" autocomplete="new-password">
+    <p id="viewer-error" role="alert"></p>
+    <div class="form-actions"><button type="button" class="ghost" data-close>Đóng</button><button type="submit">Tạo tài khoản</button></div>
+  </form>
+</dialog>
 <section id="auth" class="auth"><div class="auth-card">
   <div class="brand"><span class="brand-mark" aria-hidden="true">↗</span> Đồng Hành</div>
   <div class="eyebrow">Dành cho phụ huynh</div><h1 id="auth-title">Đang kết nối…</h1><p id="auth-description" class="muted">Một khoảng thời gian lành mạnh, một thói quen tốt.</p>

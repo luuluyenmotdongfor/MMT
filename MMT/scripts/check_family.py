@@ -2,6 +2,7 @@
 
 from datetime import date, timedelta
 from pathlib import Path
+from contextlib import closing
 import sqlite3
 import sys
 import tempfile
@@ -192,13 +193,13 @@ def run(lab):
         token=token,
         status=422,
     )
-    with sqlite3.connect(lab.environment["MMT_SERVER_DB"]) as c:
+    with closing(sqlite3.connect(lab.environment["MMT_SERVER_DB"])) as c, c:
         c.execute("INSERT INTO usage VALUES(?,?,?)", (device, old, 99))
     lab.stop("server")
     lab.start("server")
     agent.sync()
     assert not agent.error, agent.error
-    with sqlite3.connect(lab.environment["MMT_SERVER_DB"]) as c:
+    with closing(sqlite3.connect(lab.environment["MMT_SERVER_DB"])) as c, c:
         assert (
             c.execute("SELECT COUNT(*) FROM usage WHERE day=?", (old,)).fetchone()[0]
             == 0

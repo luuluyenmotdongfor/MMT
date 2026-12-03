@@ -7,7 +7,7 @@ import dns.message
 import dns.rcode
 import dns.rrset
 from pydantic import ValidationError
-from mmt_web import WebPolicy, decision, domain_name, safe_target
+from mmt_web import WebPolicy, decision, default_web_policy, domain_name, safe_target
 from agent.dns_proxy import DNSProxy, exchange
 
 
@@ -78,6 +78,20 @@ class SocketDNSTests(unittest.TestCase):
         self.assertEqual(self.ask("truncated.test").rcode(),dns.rcode.NOERROR)
         self.assertIn(("truncated.test.",False),self.requests)
         self.assertIn(("truncated.test.",True),self.requests)
+
+    def test_default_catalog_over_udp_and_tcp(self):
+        self.policy = default_web_policy("7-11")
+        schools = "mit.edu stanford.edu harvard.edu yale.edu princeton.edu columbia.edu cornell.edu berkeley.edu caltech.edu cmu.edu ox.ac.uk cam.ac.uk ed.ac.uk ucl.ac.uk imperial.ac.uk toronto.edu ubc.ca mcgill.ca nus.edu.sg ntu.edu.sg".split()
+        blocked = [f"games-{i:03d}.example" for i in range(1, 26)]
+        blocked += [f"sub.age-inappropriate-{i:03d}.example" for i in range(1, 26)]
+        for tcp in (False, True):
+            for name in schools:
+                with self.subTest(name=name, tcp=tcp):
+                    self.assertEqual(self.ask(name, tcp).answer[0][0].address, "203.0.113.8")
+            for name in blocked:
+                with self.subTest(name=name, tcp=tcp):
+                    self.assertEqual(self.ask(name, tcp).rcode(), dns.rcode.NXDOMAIN)
+        self.assertEqual({name.rstrip(".") for name, _ in self.requests}, set(schools))
 
     def test_mismatching_upstream_response_fails(self):
         self.assertEqual(self.ask("wrong-id.test").rcode(),dns.rcode.SERVFAIL)

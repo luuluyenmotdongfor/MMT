@@ -1,5 +1,7 @@
 # Trạng thái MMT — 0.6.0
 
+> Tài liệu của mốc trước. Kết quả hiện tại, tệp nộp và phần còn thiếu được cập nhật trong [biên bản đối chiếu](NGHIEM_THU.md).
+
 Cập nhật **03/11/2026**. Bản bàn giao có thể chạy/demo; chưa phải sản phẩm
 kiểm soát thiết bị hoàn chỉnh để triển khai thực tế.
 

@@ -1,5 +1,7 @@
 # Direct dependencies for OGK phase 2.1, verified on Python 3.12.
 fastapi==0.162.0
+SQLAlchemy==2.0.58
+Jinja2==3.1.6
 uvicorn==0.54.0
 psutil==7.2.2
 dnspython==2.9.1

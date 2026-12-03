@@ -86,7 +86,10 @@ class Phase23Rules(unittest.TestCase):
         self.assertEqual(set(CATEGORY_NAMES), {'education','entertainment','social','games','age_inappropriate','uncategorized'})
         self.assertGreaterEqual(len(DOMAIN_DATASET), 200)
         self.assertEqual(len(set(domain for domain, _ in DOMAIN_DATASET)), len(DOMAIN_DATASET))
-        self.assertTrue(all(domain.endswith('.example') for domain, _ in DOMAIN_DATASET))
+        self.assertEqual(sum(domain.endswith('.example') for domain, _ in DOMAIN_DATASET), 240)
+        schools = [domain for domain, category in DOMAIN_DATASET if not domain.endswith('.example')]
+        self.assertEqual(len(schools), 20)
+        self.assertTrue(all(category == 'education' for domain, category in DOMAIN_DATASET if domain in schools))
         self.assertTrue(default_web_policy('6-8')['safe_search'])
         self.assertTrue(default_web_policy('7-11')['enabled'])
 

@@ -37,7 +37,7 @@ def ready(url, process, context=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("demo", "windows"), default="demo")
+    parser.add_argument("--mode", choices=("demo", "windows", "server"), default="demo")
     parser.add_argument("--idle-seconds", type=int, default=300)
     parser.add_argument(
         "--lan",
@@ -175,17 +175,20 @@ def main():
                 f"Automatic activity counter; idle threshold {args.idle_seconds}s. Visible lock controls available; automatic quota locking is OFF until enabled.",
                 flush=True,
             )
-        print(f"Parent: {parent_url}\nChild:  http://127.0.0.1:8765", flush=True)
+        print(f"Parent: {parent_url}", flush=True)
+        if args.mode != "server":
+            print("Child: http://127.0.0.1:8765", flush=True)
         if args.lan:
             print(
                 "Phone: same Wi-Fi, trust data/tls/ca.crt; allow TCP 8443 on PRIVATE network only. See docs/NETWORK_DNS.md.",
                 flush=True,
             )
         print(
-            "Keep this window open. Press Ctrl+C to stop both processes.\n", flush=True
+            "Keep this window open. Press Ctrl+C to stop the launcher.\n", flush=True
         )
         webbrowser.open(parent_url)
-        webbrowser.open("http://127.0.0.1:8765")
+        if args.mode != "server":
+            webbrowser.open("http://127.0.0.1:8765")
         while all(process.poll() is None for process in processes):
             time.sleep(0.5)
         raise RuntimeError(

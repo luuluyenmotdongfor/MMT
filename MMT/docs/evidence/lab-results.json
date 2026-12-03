@@ -1,0 +1,53 @@
+{
+  "queued_offline": "queued",
+  "server_recovery_s": 1.763,
+  "agent_manual_restart_s": 1.084,
+  "rollback_fixture": {
+    "before": "2026-12-02",
+    "after": "2026-12-02",
+    "advanced_seconds": 60.0,
+    "detected": true
+  },
+  "cpu_idle": {
+    "n": 30,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p95": 0.0
+  },
+  "rss_idle": {
+    "n": 30,
+    "mean": 37.945,
+    "p50": 37.945,
+    "p95": 37.945
+  },
+  "dns_baseline": {
+    "n": 30,
+    "mean": 1.458,
+    "p50": 0.927,
+    "p95": 2.048
+  },
+  "dns_filtered": {
+    "n": 30,
+    "mean": 2.463,
+    "p50": 2.324,
+    "p95": 3.96
+  },
+  "cpu_busy": {
+    "n": 30,
+    "mean": 81.367,
+    "p50": 83.1,
+    "p95": 133.0
+  },
+  "rss_busy": {
+    "n": 30,
+    "mean": 38.04,
+    "p50": 38.039,
+    "p95": 38.07
+  },
+  "policy_ms": {
+    "n": 30,
+    "mean": 187.086,
+    "p50": 186.629,
+    "p95": 246.886
+  }
+}

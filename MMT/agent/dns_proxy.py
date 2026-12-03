@@ -61,7 +61,12 @@ def exchange(query, address, tcp=False, timeout=2):
 class LimitedThreads(socketserver.ThreadingMixIn):
     daemon_threads = True
     block_on_close = False
-    allow_reuse_address = True
+    allow_reuse_address = False
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     def process_request(self, request, client_address):
         if not self.capacity.acquire(blocking=False):

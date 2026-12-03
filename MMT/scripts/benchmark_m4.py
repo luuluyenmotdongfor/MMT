@@ -10,11 +10,13 @@ import csv
 from getpass import getpass
 from http.cookiejar import CookieJar
 import json
+import math
 from pathlib import Path
 import statistics
 import ssl
 import sys
 import time
+from threading import Event
 from urllib.request import HTTPCookieProcessor, HTTPSHandler, Request, build_opener
 
 import dns.message
@@ -24,7 +26,7 @@ import psutil
 
 def quantile(values, fraction):
     values=sorted(values)
-    return values[min(len(values)-1,int((len(values)-1)*fraction+0.999999))]
+    return values[math.ceil((len(values) - 1) * fraction)]
 
 
 def sample_process(process, count):
@@ -77,14 +79,26 @@ def main():
         with __import__('urllib.request',fromlist=['urlopen']).urlopen(args.agent_url+'/api/state',timeout=3) as r:
             return json.load(r)
     current=next(d for d in api('/api/parent/overview')['devices'] if d['id']==args.device_id)
-    payload={'weekday_minutes':(current['weekday_seconds'] or current['daily_seconds'])//60,
-             'weekend_minutes':(current['weekend_seconds'] or current['daily_seconds'])//60}
+    def quota_minutes(key):
+        seconds = current.get(key)
+        return (current['daily_seconds'] if seconds is None else seconds) // 60
+    payload={'weekday_minutes':quota_minutes('weekday_seconds'),
+             'weekend_minutes':quota_minutes('weekend_seconds')}
     idle=sample_process(process,args.samples)
     baseline=dns_samples(args.baseline_dns,args.samples)
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        load=pool.submit(dns_samples,args.agent_dns,args.samples*5)
-        peak=sample_process(process,args.samples)
-        active=load.result()
+    active=dns_samples(args.agent_dns,args.samples)
+    finished = Event()
+    def apply_dns_load():
+        while not finished.is_set():
+            dns_samples(args.agent_dns, 1)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        workers = [pool.submit(apply_dns_load) for _ in range(2)]
+        try:
+            peak=sample_process(process,args.samples)
+        finally:
+            finished.set()
+        for worker in workers:
+            worker.result()
     policy=[]
     for _ in range(args.samples):
         before=local_state()['policy_version']
@@ -98,13 +112,19 @@ def main():
         else:
             raise RuntimeError('Policy was not observed on agent within 65s')
     rows=[]
+    samples=[]
     for metric,values,unit in (
         ('CPU rảnh',[r['cpu_percent'] for r in idle],'%'),('RAM rảnh',[r['rss_mb'] for r in idle],'MiB'),
         ('CPU cao điểm',[r['cpu_percent'] for r in peak],'%'),('RAM cao điểm',[r['rss_mb'] for r in peak],'MiB'),
         ('DNS gốc',baseline,'ms'),('DNS qua agent',active,'ms'),('Policy → agent',policy,'ms')):
+        samples.extend((metric,i,value,unit) for i,value in enumerate(values,1))
         rows.append({'metric':metric,'samples':len(values),'mean':round(statistics.mean(values),2),
                      'p50':round(quantile(values,.5),2),'p95':round(quantile(values,.95),2),'unit':unit})
     args.output.parent.mkdir(parents=True,exist_ok=True)
+    with args.output.with_name(args.output.stem+'_samples.csv').open('w',newline='',encoding='utf-8-sig') as f:
+        writer=csv.writer(f)
+        writer.writerow(('metric','sample','value','unit'))
+        writer.writerows(samples)
     with args.output.with_suffix('.csv').open('w',newline='',encoding='utf-8-sig') as f:
         writer=csv.DictWriter(f,fieldnames=rows[0]);writer.writeheader();writer.writerows(rows)
     markdown=['| Chỉ số | Mẫu | Trung bình | p50 | p95 | Đơn vị |','|---|---:|---:|---:|---:|---|']

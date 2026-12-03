@@ -6,6 +6,7 @@ Uses temporary databases. Never closes an application or locks the host.
 from datetime import date, timedelta
 from pathlib import Path
 import secrets
+from contextlib import closing
 import sqlite3
 import sys
 import tempfile
@@ -279,7 +280,7 @@ def run(lab):
     restarted.sync()
     assert not restarted.error, restarted.error
     assert len(provider.closed) == 1 and not lock_calls
-    with sqlite3.connect(lab.environment["MMT_SERVER_DB"]) as connection:
+    with closing(sqlite3.connect(lab.environment["MMT_SERVER_DB"])) as connection, connection:
         assert (
             connection.execute(
                 "SELECT COUNT(*) FROM control_audit WHERE action='app_rule'"

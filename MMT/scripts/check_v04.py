@@ -6,6 +6,7 @@ this integration check advances the fake deadline to keep the check quick.
 
 from pathlib import Path
 import secrets
+from contextlib import closing
 import sqlite3
 import sys
 import tempfile
@@ -226,7 +227,7 @@ def run(lab):
     step()
     agent.sync()
     command_id = issue()
-    with sqlite3.connect(lab.environment["MMT_SERVER_DB"]) as connection:
+    with closing(sqlite3.connect(lab.environment["MMT_SERVER_DB"])) as connection, connection:
         connection.execute("UPDATE commands SET expires=0 WHERE id=?", (command_id,))
     agent.sync()
     agent.sync()
@@ -234,7 +235,7 @@ def run(lab):
     control.defer()
     agent.sync()
     parent.call(endpoint, "POST", {"id": str(uuid4())}, status=409)
-    with sqlite3.connect(lab.environment["MMT_SERVER_DB"]) as connection:
+    with closing(sqlite3.connect(lab.environment["MMT_SERVER_DB"])) as connection, connection:
         assert (
             connection.execute("SELECT COUNT(*) FROM control_audit").fetchone()[0] >= 8
         )

@@ -103,6 +103,8 @@ if sys.platform == 'win32':
     import win32service, win32serviceutil, win32event, servicemanager
 
     class OGKAgentService(win32serviceutil.ServiceFramework):
+        _exe_name_ = sys._base_executable
+        _exe_args_ = subprocess.list2cmdline(["-I", str(ROOT / "agent/scm_host.py")])
         _svc_name_ = SERVICE_NAME
         _svc_display_name_ = 'OGK Agent - Ứng dụng đồng hành'
         _svc_description_ = 'Chỉ đo khi biểu tượng tray hiện trong phiên trẻ.'

@@ -11,7 +11,7 @@ import asyncio
 import sqlite3
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket
-from fastapi.responses import FileResponse
+from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -32,6 +32,7 @@ from ogk_crypto import encrypt
 from ogk_events import app_name
 from server.audit import context as audit_context, decode as decode_audit
 from server.security_routes import router as security_router
+from server.security_routes import children as parent_children
 from server.erasure import require_ack
 from server import reports
 
@@ -284,9 +285,21 @@ def health():
     }
 
 
+templates = Jinja2Templates(directory=ROOT / "dashboard")
+
+
 @app.get("/dashboard", include_in_schema=False)
-def dashboard():
-    return FileResponse(ROOT / "dashboard/parent.html")
+def dashboard(request: Request):
+    return templates.TemplateResponse(request=request, name="parent.html")
+
+
+@app.get("/dashboard/child-options", include_in_schema=False)
+def child_options(request: Request, user=Depends(parent)):
+    items = parent_children(request, user)["items"]
+    return templates.TemplateResponse(
+        request=request, name="child_options.html", context={"children": items},
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/api/parent/overview", tags=["Parent"])

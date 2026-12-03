@@ -1,6 +1,7 @@
 """Real HTTPS/WSS urgent command and policy refresh roundtrip."""
 import asyncio
 import os
+from contextlib import closing
 import sqlite3
 from pathlib import Path
 import tempfile
@@ -59,7 +60,7 @@ class UrgentRoundtrip(unittest.TestCase):
                     self.assertEqual(calls_http.count('/api/agent/policy'),1)
                     # An online device must renew its signed 72h lease even if
                     # parents have not edited a rule since enrollment.
-                    with sqlite3.connect(lab.environment['MMT_SERVER_DB']) as c:
+                    with closing(sqlite3.connect(lab.environment['MMT_SERVER_DB'])) as c, c:
                         c.execute('UPDATE policy_revisions SET changed_at=? WHERE device_id=?',
                                   (time.time()-86401,device_id))
                     agent.sync()

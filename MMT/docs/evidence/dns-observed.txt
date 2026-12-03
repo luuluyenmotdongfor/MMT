@@ -1,0 +1,20 @@
+28469  games-001.example IN A  -->  NXDOMAIN  
+
+Server:  UnKnown
+Address:  127.0.0.1
+
+*** UnKnown can't find games-001.example.: No response from server
+
+57430  www.google.com IN A  -->  NOERROR  www.google.com. 30 IN CNAME forcesafesearch.google.com.; forcesafesearch.google.com. 30 IN A 192.0.2.20
+
+Server:  UnKnown
+Address:  127.0.0.1
+
+*** UnKnown can't find www.google.com.: No response from server
+
+11911  mit.edu IN A  -->  NOERROR  mit.edu. 30 IN A 192.0.2.20
+
+Server:  UnKnown
+Address:  127.0.0.1
+
+*** UnKnown can't find mit.edu.: No response from server

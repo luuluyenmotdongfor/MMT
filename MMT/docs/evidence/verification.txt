@@ -1,0 +1,10 @@
+Ran 164 tests in 108.054s
+OK (skipped=2)
+M2 integration passed (11 groups).
+0.3 HTTP checks passed (3 groups; Windows input was simulated).
+0.4 HTTP checks passed (6 groups; no native Windows action was executed).
+0.5 HTTP checks passed (6 groups; no native Windows action was executed).
+0.6 network checks passed (4 groups; local fixture upstream, no OS DNS changes).
+0.6 family checks passed (7 groups; Windows actions are fixtures).
+Phase 2.1 security checks passed (12 groups; real HTTPS/WSS, isolated fixture databases).
+All selected checks passed. Native Windows actions, phone and browser layout need separate verification.

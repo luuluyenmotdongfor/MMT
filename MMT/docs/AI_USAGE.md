@@ -1,5 +1,7 @@
 # Khai báo sử dụng AI — mẫu nhóm tự ký trước khi nộp
 
+**02–03/12/2026, nhánh feat/ogk-upgrade.** Codex hỗ trợ sửa lỗi Windows, tích hợp SQLAlchemy và Jinja2/HTMX, dựng lab loopback, thu số liệu, tạo báo cáo và dựng video phụ đề từ các màn hình dữ liệu mẫu. Đã chạy verify.py, Chrome headless và nslookup; Wireshark giải mã hai thông điệp DNS do socket thử ghi lại. Kết quả và phạm vi ở [biên bản nghiệm thu](NGHIEM_THU.md). Phần xác nhận của sinh viên chờ nhóm ký.
+
 ## Khai báo trung thực
 
 Nhóm sử dụng **ChatGPT / OpenAI Codex** để hỗ trợ kiểm toán khoảng trống theo đặc tả, gợi ý kiến trúc, soạn/chỉnh Python/FastAPI/JS, tạo unit/integration test, bộ miền .example an toàn, sơ đồ Mermaid, hướng dẫn cài đặt và bản nháp tài liệu. Công cụ có thể tạo mã và câu chữ sai. Thành viên nhóm đọc lại mã, tự chạy, tự đo Windows, kiểm tra các giả định an toàn/pháp lý và chịu trách nhiệm cuối cùng. **Không** coi đầu ra AI hoặc test Linux là bằng chứng đã nghiệm thu Windows, không tạo số liệu, ảnh Wireshark, kết quả M4/M5 hay tỷ lệ đóng góp giả.

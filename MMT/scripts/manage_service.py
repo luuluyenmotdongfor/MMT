@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 NAME = 'OGKAgent'
 
 
@@ -38,8 +39,8 @@ def stage_install():
     return target
 
 
-def command(*args):
-    subprocess.run(args, check=True, cwd=ROOT)
+def command(*args, installed_cwd=None):
+    subprocess.run(args, check=True, cwd=installed_cwd or ROOT)
 
 
 def main():
@@ -63,13 +64,12 @@ def main():
         command('sc.exe', 'start', NAME)
     elif args.action == 'install':
         target = stage_install()
-        command(str(target / '.venv/Scripts/python.exe'), '-m', 'agent.service', '--startup', 'auto', 'install')
+        command(str(target / '.venv/Scripts/python.exe'), '-m', 'agent.service', '--startup', 'auto', 'install', installed_cwd=target)
         command('sc.exe', 'config', NAME, 'obj=', 'LocalSystem')
         command('sc.exe', 'failure', NAME, 'reset=', '86400', 'actions=', 'restart/5000/restart/15000/restart/30000')
         command('sc.exe', 'failureflag', NAME, '1')
         command('sc.exe', 'start', NAME)
     elif args.action == 'uninstall':
-        sys.path.insert(0, str(ROOT))
         from scripts.uninstall_authorized import main as lawful_uninstall
         lawful_uninstall()
     else:

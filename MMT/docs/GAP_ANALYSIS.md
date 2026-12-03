@@ -1,5 +1,7 @@
 # Gap Analysis — sau Chặng 2.4 + bộ test Giai đoạn 3
 
+> Tài liệu của mốc trước. Kết quả hiện tại, tệp nộp và phần còn thiếu được cập nhật trong [biên bản đối chiếu](NGHIEM_THU.md).
+
 Ngày cập nhật: 30/11/2026. **Chặng 2.4 và bộ test M3/M4 đã triển khai; chưa đo M4 trên Windows thật.** Kiểm toán gốc: [GAP_ANALYSIS_PHASE1.md](GAP_ANALYSIS_PHASE1.md). Báo cáo nghiệm thu, migration và giới hạn: [PHASE_2_1.md](PHASE_2_1.md). Nguồn: `DoAn_UD_QL_SD_PC_TreEm.docx` (mục 2, 4, 5, 6, 8), nhánh `feat/ogk-upgrade` commit `569986c` và các thay đổi chặng 2.4 cục bộ; chưa push các thay đổi này. Chưa chạy tác vụ native trên Windows. Mã hiện dùng nhãn **MMT / Đồng Hành**; OGK trong đặc tả là tên kiến trúc đích.
 
 **Quy ước:** **[Đạt]** = mã hiện thực đúng ý chính, không đồng nghĩa đã chứng minh chỉ tiêu hiệu năng trên Windows; **[Thiếu]** = chưa có; **[Chưa chuẩn]** = có một phần nhưng không đạt nghiệm thu; **[Vi phạm nguyên tắc]** = hành vi hiện tại mâu thuẫn NT1–NT6 hoặc danh mục cấm. Một hàng có thể gộp các điều kiện liên quan nhưng ghi rõ phần đạt và chưa đạt. Đường dẫn là bằng chứng trực tiếp trong repo, không lấy phần trăm 79/100 của rubric cũ làm kết quả cho đặc tả mới.

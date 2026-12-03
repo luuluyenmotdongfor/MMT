@@ -1,6 +1,7 @@
 """Legacy 0.2 data must survive the additive server/agent migration."""
 import os
 from pathlib import Path
+from contextlib import closing
 import sqlite3
 import tempfile
 import unittest
@@ -14,7 +15,7 @@ class MigrationTests(unittest.TestCase):
     def test_v05_request_rows_migrate_without_changing_kind_or_granting_again(self):
         with tempfile.TemporaryDirectory() as directory:
             server_path = Path(directory)/"server.sqlite3"
-            with sqlite3.connect(server_path) as c:
+            with closing(sqlite3.connect(server_path)) as c, c:
                 c.executescript("""
                 CREATE TABLE devices(id TEXT PRIMARY KEY,name TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,
                   daily_seconds INTEGER NOT NULL DEFAULT 7200,last_seen REAL,created REAL NOT NULL);
@@ -30,7 +31,7 @@ class MigrationTests(unittest.TestCase):
                 self.assertEqual((row["kind"], row["app_id"], row["minutes"], row["status"]), ("time", None, 20, "approved"))
                 self.assertEqual(c.execute("SELECT COUNT(*) FROM app_grants").fetchone()[0], 0)
             agent_path = Path(directory)/"agent.sqlite3"
-            with sqlite3.connect(agent_path) as c:
+            with closing(sqlite3.connect(agent_path)) as c, c:
                 c.executescript("""
                 CREATE TABLE outbox(id TEXT PRIMARY KEY,day TEXT NOT NULL,minutes INTEGER NOT NULL,
                   reason TEXT NOT NULL,status TEXT NOT NULL,created REAL NOT NULL);
@@ -44,7 +45,7 @@ class MigrationTests(unittest.TestCase):
     def test_server_upgrade_twice_preserves_demo_records(self):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/"server.sqlite3"
-            with sqlite3.connect(path) as connection:
+            with closing(sqlite3.connect(path)) as connection, connection:
                 connection.executescript("""
                 CREATE TABLE devices(id TEXT PRIMARY KEY,name TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,
                   daily_seconds INTEGER NOT NULL DEFAULT 7200,last_seen REAL,created REAL NOT NULL);
@@ -70,7 +71,7 @@ class MigrationTests(unittest.TestCase):
     def test_windows_profile_from_v03_keeps_identity_and_no_automatic_lock(self):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/"server.sqlite3"
-            with sqlite3.connect(path) as connection:
+            with closing(sqlite3.connect(path)) as connection, connection:
                 connection.executescript("""
                 CREATE TABLE devices(id TEXT PRIMARY KEY,name TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,
                   daily_seconds INTEGER NOT NULL DEFAULT 7200,last_seen REAL,created REAL NOT NULL,
@@ -89,7 +90,7 @@ class MigrationTests(unittest.TestCase):
     def test_legacy_agent_cannot_be_opened_as_windows_measurement(self):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/"agent.sqlite3"
-            with sqlite3.connect(path) as connection:
+            with closing(sqlite3.connect(path)) as connection, connection:
                 connection.executescript("""
                 CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
                 CREATE TABLE usage(day TEXT PRIMARY KEY,seconds INTEGER NOT NULL);

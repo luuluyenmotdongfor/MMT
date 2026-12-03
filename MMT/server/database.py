@@ -1,7 +1,25 @@
 """SQLite schema. Runtime DB files stay outside Git."""
 
 import os
+from contextlib import contextmanager
+from sqlalchemy import URL, create_engine
+from sqlalchemy.pool import NullPool
 from mmt_common import Database, ROOT
+
+
+class ServerDatabase(Database):
+    def __init__(self, path):
+        super().__init__(path)
+        self.engine = create_engine(
+            URL.create("sqlite", database=str(self.path.resolve())),
+            connect_args={"timeout": 10}, poolclass=NullPool,
+        )
+
+    @contextmanager
+    def open_connection(self):
+        # Keep the SQLite row/executescript API used by existing migrations.
+        with self.engine.connect() as connection:
+            yield connection.connection.driver_connection
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS account (
@@ -76,7 +94,7 @@ def create_database():
     from ogk_crypto import key_from_env
 
     key_from_env()
-    database = Database(os.getenv("MMT_SERVER_DB", ROOT / "data/server.sqlite3"))
+    database = ServerDatabase(os.getenv("MMT_SERVER_DB", ROOT / "data/server.sqlite3"))
     database.initialize(SCHEMA)
     # Additive migration: preserve the user's 0.2 account, pairing, quotas and usage.
     with database.connect(write=True) as connection:

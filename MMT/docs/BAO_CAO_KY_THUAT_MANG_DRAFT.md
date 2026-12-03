@@ -1,5 +1,7 @@
 # Báo cáo kỹ thuật mạng — phụ lục M1–M6 (bản sẵn để dàn trang PDF)
 
+> Tài liệu của mốc trước. Kết quả hiện tại, tệp nộp và phần còn thiếu được cập nhật trong [biên bản đối chiếu](NGHIEM_THU.md).
+
 Đồ án OGK / Đồng Hành. Phiên bản mã 16876fd. Thay mọi ô **[ĐIỀN TỪ MÁY WINDOWS]** bằng ảnh/số liệu nhóm đo trước khi xuất docs/BaoCaoKyThuatMang.pdf. Không công bố p50/p95 hoặc ngưỡng <5 giây như kết quả nghiệm thu khi chưa đo. Môi trường cần ghi: Windows build, CPU/RAM, Python, topology, IP server/agent, DNS upstream, browser, ngày giờ, mạng Private, phiên bản code.
 
 ## M1 — Gói DNS từ browser đến phản hồi chặn

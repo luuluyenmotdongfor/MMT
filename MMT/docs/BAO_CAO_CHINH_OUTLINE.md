@@ -1,5 +1,7 @@
 # Dàn ý báo cáo chính 20–30 trang (OGK / Đồng Hành)
 
+> Tài liệu của mốc trước. Kết quả hiện tại, tệp nộp và phần còn thiếu được cập nhật trong [biên bản đối chiếu](NGHIEM_THU.md).
+
 Khung 26 trang **chưa điền kết quả máy Windows thật**. Dùng tài liệu kỹ thuật M1–M6 làm phụ lục riêng; bảng dưới là kế hoạch trang, không phải kết quả hoặc % đóng góp thực tế.
 
 | Phần | Trang gợi ý | Nội dung bắt buộc và bằng chứng |

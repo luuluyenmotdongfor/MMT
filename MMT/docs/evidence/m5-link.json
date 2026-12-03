@@ -1,0 +1,6 @@
+{
+  "scenario": "only the agent loopback relay disconnected; server health reachable throughout",
+  "queued": true,
+  "delivered_count": 1,
+  "recovery_seconds": 0.72
+}

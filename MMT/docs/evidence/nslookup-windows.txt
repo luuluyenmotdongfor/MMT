@@ -1,0 +1,25 @@
+nslookup -type=A www.google.com. 127.0.0.1
+Server:  UnKnown
+Address:  127.0.0.1
+
+Name:    forcesafesearch.google.com
+Address:  192.0.2.20
+Aliases:  www.google.com
+
+Non-authoritative answer:
+
+nslookup -type=A games-001.example. 127.0.0.1
+Server:  UnKnown
+Address:  127.0.0.1
+
+*** UnKnown can't find games-001.example.: Non-existent domain
+
+nslookup -type=A mit.edu. 127.0.0.1
+Server:  UnKnown
+Address:  127.0.0.1
+
+Name:    mit.edu
+Address:  192.0.2.20
+
+Non-authoritative answer:
+

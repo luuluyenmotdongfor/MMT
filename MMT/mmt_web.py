@@ -1,5 +1,7 @@
 """Validated DNS rules; domain suffix matching never matches lookalike suffixes."""
+import csv
 import ipaddress
+from pathlib import Path
 import re
 from typing import Literal
 from pydantic import Field, field_validator, model_validator
@@ -7,9 +9,8 @@ from mmt_rules import RuleModel, Schedule, allowed_now
 
 CATEGORY_NAMES = {"education": "Giáo dục", "entertainment": "Giải trí", "social": "Mạng xã hội",
                   "games": "Trò chơi", "age_inappropriate": "Chưa phù hợp tuổi", "uncategorized": "Chưa phân loại"}
-# Coursework fixture: neutral reserved .example names, never real harmful sites.
-DOMAIN_DATASET = tuple((f'{category.replace("_", "-")}-{number:03d}.example', category)
-                       for category in CATEGORY_NAMES for number in range(1, 41))
+with (Path(__file__).resolve().parent / "agent/catalog/domains.csv").open(encoding="utf-8", newline="") as catalog:
+    DOMAIN_DATASET = tuple((row["domain"], row["category"]) for row in csv.DictReader(catalog))
 # Verified school/government portals; a parent policy cannot remove these entries.
 SAFETY_DOMAINS = frozenset({'thquoixuan.hcm.edu.vn', 'moet.gov.vn',
                             'cuctreem.molisa.gov.vn'})

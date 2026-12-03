@@ -1,0 +1,4 @@
+<option value="">Chọn hồ sơ của con</option>
+{% for child in children %}
+<option value="{{ child.id }}">{{ child.name }}</option>
+{% endfor %}

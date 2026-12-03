@@ -2,6 +2,7 @@
 from datetime import date, datetime, timedelta, timezone
 import os
 from pathlib import Path
+from contextlib import closing
 import sqlite3
 import tempfile
 import time
@@ -159,7 +160,7 @@ class ErasureIntegration(unittest.TestCase):
                         self.assertEqual(c.execute("SELECT COUNT(*) FROM outbox WHERE status='queued'").fetchone()[0],1)
                     agent.sync()
                     self.assertFalse(agent.snapshot()['paired'])
-                    with sqlite3.connect(lab.environment['MMT_SERVER_DB']) as c:
+                    with closing(sqlite3.connect(lab.environment['MMT_SERVER_DB'])) as c, c:
                         self.assertEqual(c.execute('SELECT COUNT(*) FROM requests WHERE device_id=?',(did,)).fetchone()[0],0)
                         self.assertIsNotNone(c.execute('SELECT ack_at FROM erase_jobs WHERE device_id=?',(did,)).fetchone()[0])
                     self.assertEqual(agent.snapshot()['requests'],[])

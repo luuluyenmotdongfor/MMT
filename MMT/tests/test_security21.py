@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from contextlib import closing
 import sqlite3
 import tempfile
 import time
@@ -262,7 +263,7 @@ class Migration21Tests(unittest.TestCase):
                 + ":"
                 + hashlib.pbkdf2_hmac("sha256", b"legacy-pass", salt, 600000).hex()
             )
-            with sqlite3.connect(path) as c:
+            with closing(sqlite3.connect(path)) as c, c:
                 c.executescript(SCHEMA)
                 c.execute("INSERT INTO account VALUES(1,?)", (password,))
                 c.execute(

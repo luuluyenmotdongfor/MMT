@@ -1,5 +1,7 @@
 # Kiến trúc 0.6.0
 
+> Tài liệu của mốc trước. Kết quả hiện tại, tệp nộp và phần còn thiếu được cập nhật trong [biên bản đối chiếu](NGHIEM_THU.md).
+
 Child là **máy Windows 10/11**. Parent dùng trình duyệt máy tính/điện thoại.
 Agent hiện chạy trong phiên người dùng; Windows Service trong ảnh đề bài chưa có.
 

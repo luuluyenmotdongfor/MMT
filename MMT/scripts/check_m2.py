@@ -11,11 +11,13 @@ import base64
 import os
 import secrets
 import socket
+from contextlib import closing
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
+import psutil
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
 from uuid import uuid4
@@ -150,6 +152,15 @@ class Lab:
     def stop(self, name):
         process = self.processes.get(name)
         if process and process.poll() is None:
+            # A Windows venv launcher may own a separate uvicorn interpreter.
+            # Release its sockets and log handles before restarting the fixture.
+            if os.name == "nt":
+                for child in psutil.Process(process.pid).children(recursive=True):
+                    try:
+                        child.terminate()
+                        child.wait(timeout=5)
+                    except psutil.NoSuchProcess:
+                        pass
             process.terminate()
             try:
                 process.wait(timeout=5)
@@ -371,7 +382,7 @@ def run(lab):
 
     # Expiry and rejection rules use actual APIs against isolated DB fixtures.
     expired_code = p.pair_code("Expired pairing")["code"]
-    with sqlite3.connect(lab.environment["MMT_SERVER_DB"]) as connection:
+    with closing(sqlite3.connect(lab.environment["MMT_SERVER_DB"])) as connection, connection:
         connection.execute("UPDATE pair_codes SET expires=0 WHERE device_id IS NULL")
         connection.execute(
             "UPDATE devices SET last_seen=? WHERE id=?",
