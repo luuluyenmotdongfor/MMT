@@ -1,3 +1,22 @@
-# Python caches anywhere in the checkout, including outside the nested MMT app.
+.venv/
+venv/
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.env
+.env.*
+!.env.example
+data/
+logs/
+*.log
+*.db
+*.db-*
+*.sqlite3
+*.sqlite3-*
+
+# Generated certificates/archives and local transfer files
+*.key
+*.pem
+*.pfx
+*.zip
+*.crt
