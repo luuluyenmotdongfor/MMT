@@ -66,6 +66,14 @@ def audit(
         )
 
 
+def child_entries(connection, owner_id, child_id, limit, offset=0):
+    rows = connection.execute('''SELECT a.*, u.username AS actor_name FROM audit_logs a
+        LEFT JOIN users u ON u.id=a.actor AND u.owner_id=a.owner_id
+        WHERE a.owner_id=? AND a.child_id=? ORDER BY a.id DESC LIMIT ? OFFSET ?''',
+        (owner_id, child_id, limit, offset))
+    return [{**decode(row), 'ip_address':'hidden-for-child'} for row in rows]
+
+
 def decode(row):
     r = dict(row)
     r["old_value"] = open_json(r["old_value"], f"audit:{r['id']}:old")

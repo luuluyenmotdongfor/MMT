@@ -13,7 +13,7 @@ with (Path(__file__).resolve().parents[1] / "agent/catalog/domains.csv").open(en
     DOMAIN_DATASET = tuple((row["domain"], row["category"]) for row in csv.DictReader(catalog))
 # Verified school/government portals; a parent policy cannot remove these entries.
 SAFETY_DOMAINS = frozenset({'thquoixuan.hcm.edu.vn', 'moet.gov.vn',
-                            'cuctreem.molisa.gov.vn'})
+                            'cuctreem.molisa.gov.vn', 'tongdai111.vn'})
 DOH_ENDPOINTS = frozenset({'dns.google','cloudflare-dns.com','mozilla.cloudflare-dns.com',
                            'dns.quad9.net','dns.nextdns.io'})
 DOH_CANARY = 'use-application-dns.net'
@@ -112,9 +112,9 @@ def safe_target(name, policy):
     if not policy.get("enabled"):
         return None
     name = name.lower().rstrip(".")
-    if policy.get("safe_search") and name in ("www.google.com", "www.google.com.vn"):
+    if policy.get("safe_search") and name in ("google.com", "www.google.com", "google.com.vn", "www.google.com.vn"):
         return "forcesafesearch.google.com"
-    if policy.get('safe_search') and name in ('www.bing.com', 'edgeservices.bing.com'):
+    if policy.get('safe_search') and name in ('bing.com', 'www.bing.com', 'edgeservices.bing.com'):
         return 'strict.bing.com'
     if policy.get('safe_search') and name in ('duckduckgo.com', 'www.duckduckgo.com'):
         return 'safe.duckduckgo.com'

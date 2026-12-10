@@ -160,7 +160,10 @@ def main():
                 context,
             )
         if args.mode == 'windows':
-            subprocess.run(['sc.exe', 'start', 'OGKAgent'], capture_output=True)
+            start = subprocess.run(['sc.exe', 'start', 'OGKAgent'], capture_output=True)
+            if start.returncode not in (0, 1056):  # Already running is fine.
+                detail = (start.stderr or start.stdout).decode(errors='replace').strip()
+                raise RuntimeError(f'Cannot start OGKAgent (SCM {start.returncode}): {detail}')
             for _ in range(100):
                 try:
                     with build_opener(ProxyHandler({})).open('http://127.0.0.1:8765/api/state', timeout=.5):

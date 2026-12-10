@@ -30,7 +30,7 @@ from server.security import RateLimit
 from server.push import PushHub, serve as serve_push
 from shared.crypto import encrypt
 from shared.events import app_name
-from server.audit import context as audit_context, decode as decode_audit
+from server.audit import child_entries, context as audit_context, decode as decode_audit
 from server.security_routes import router as security_router
 from server.security_routes import children as parent_children
 from server.erasure import require_ack
@@ -207,7 +207,7 @@ class AppUsage(Usage):
 class Heartbeat(Body):
     policy_version: int | None = Field(default=None, ge=0, strict=True)
     client_time: datetime | None = None
-    usage: list[Usage] = Field(default_factory=list, max_length=30)
+    usage: list[Usage] = Field(default_factory=list, max_length=90)
     activity_state: Literal[
         "unknown",
         "demo_running",
@@ -228,7 +228,7 @@ class Heartbeat(Body):
     control_status: str = Field(default="Agent chưa hỗ trợ điều khiển.", max_length=180)
     command_results: list[CommandResult] = Field(default_factory=list, max_length=20)
     applications: list[Application] = Field(default_factory=list, max_length=100)
-    app_usage: list[AppUsage] = Field(default_factory=list, max_length=3000)
+    app_usage: list[AppUsage] = Field(default_factory=list, max_length=9000)
     dns_running: bool = Field(default=False, strict=True)
     dns_port: int = Field(default=53, ge=0, le=65535, strict=True)
     dns_error: str = Field(default="", max_length=180)
@@ -364,6 +364,7 @@ def overview(request: Request, session=Depends(parent)):
         )
     return {
         "day": today(),
+        "children": parent_children(request, session)["items"],
         "devices": devices,
         "requests": requests,
         "week": week,
@@ -465,7 +466,7 @@ def set_web_policy(
     device_id: str, body: WebPolicy, request: Request, session=Depends(parent)
 ):
     payload = body.model_dump()
-    payload['actor'] = 'Phụ huynh'
+    payload['actor'] = session['username']
     with db(request).connect(write=True) as connection:
         update_policy_field(
             connection,
@@ -533,34 +534,42 @@ def lock_command(
 @app.post('/api/parent/devices/{device_id}/urgent', tags=['Parent'])
 def urgent_command(device_id: str, body: UrgentCommand, request: Request, session=Depends(parent)):
     hub = request.app.state.push
-    if not hub.events.get(device_id):
-        raise HTTPException(409, 'Thiết bị chưa kết nối WebSocket để nhận lệnh khẩn.')
     with db(request).connect(write=True) as connection:
         row = own_device(connection, device_id, session['id'])
-        if row['measurement_mode'] != 'windows' or not row['last_seen'] or time.time()-row['last_seen']>125:
-            raise HTTPException(409, 'Tray hoặc thiết bị Windows chưa trực tuyến.')
         old = connection.execute('SELECT action,status FROM commands WHERE id=? AND device_id=?',
                                  (str(body.id),device_id)).fetchone()
         if old:
             if old['action'] != body.action:
                 raise HTTPException(409, 'Mã lệnh đã dùng cho hành động khác.')
             return {'id':str(body.id),'action':old['action'],'status':old['status']}
+        if not hub.events.get(device_id):
+            raise HTTPException(409, 'Thiết bị chưa kết nối WebSocket để nhận lệnh khẩn.')
+        if row['measurement_mode'] != 'windows' or not row['last_seen'] or time.time()-row['last_seen']>125:
+            raise HTTPException(409, 'Tray hoặc thiết bị Windows chưa trực tuyến.')
         now=time.time()
         connection.execute("INSERT INTO commands(id,device_id,status,created,expires,updated,detail,action) VALUES(?,?,?,?,?,?,?,?)",
                            (str(body.id),device_id,'queued',now,now+10,now,'Chờ xác nhận WebSocket.',body.action))
+        before = {'status': 'absent'}
+        after = {'command_id': str(body.id), 'action': body.action, 'status': 'queued'}
         if body.action == 'add_time':
+            day = today()
+            allowance = connection.execute('SELECT seconds FROM allowances WHERE device_id=? AND day=?',
+                                           (device_id, day)).fetchone()
+            before['bonus_seconds'] = allowance['seconds'] if allowance else 0
+            after['bonus_seconds'] = min(86400, before['bonus_seconds'] + 900)
             connection.execute('INSERT INTO allowances VALUES(?,?,?) ON CONFLICT(device_id,day) DO UPDATE SET seconds=MIN(86400,allowances.seconds+900)',
-                               (device_id,today(),900))
+                               (device_id,day,900))
             bump(connection,device_id,session['id'])
         elif body.action == 'unlock':
             existing=json.loads(row['exception_policy'])
-            existing['break_until']=now+900
+            before['break_until'] = existing.get('break_until', 0)
+            after['break_until'] = now + 900
+            existing['break_until']=after['break_until']
             existing['day']=today()
             connection.execute('UPDATE devices SET exception_policy=? WHERE id=? AND owner_id=?',
                                (json.dumps(existing),device_id,session['id']))
             bump(connection,device_id,session['id'])
-        control.audit(connection,device_id,'urgent_'+body.action,old_value={},
-                      new_value={'command_id':str(body.id),'action':body.action})
+        control.audit(connection, device_id, 'urgent_'+body.action, old_value=before, new_value=after)
     if not hub.urgent(device_id,{'id':str(body.id),'action':body.action}):
         raise HTTPException(409,'WebSocket vừa ngắt; lệnh được lưu để kiểm tra lại.')
     return {'id':str(body.id),'action':body.action,'status':'queued'}
@@ -711,12 +720,8 @@ def heartbeat(body: Heartbeat, request: Request, agent=Depends(device)):
             "requests": requests,
             "commands": control.for_device(connection, agent["id"]),
             "server_time": datetime.now(timezone.utc),
-            'child_report': reports.summary(connection,agent['owner_id'],agent['child_id']),
-            'child_audit': [
-                {**{k:v for k,v in decode_audit(r).items() if k != 'ip_address'},'ip_address':'hidden-for-child'}
-                for r in connection.execute('SELECT * FROM audit_logs WHERE owner_id=? AND child_id=? ORDER BY id DESC LIMIT 30',
-                                            (agent['owner_id'],agent['child_id']))
-            ],
+            'child_report': reports.summary(connection, agent['owner_id'], agent['child_id'], agent['measurement_mode']),
+            'child_audit': child_entries(connection, agent['owner_id'], agent['child_id'], 30),
         }
 
 

@@ -57,7 +57,17 @@ class Phase24Units(unittest.TestCase):
                     c.execute('INSERT INTO devices(id,name,token_hash,created,owner_id,child_id) VALUES(?,?,?,?,?,?)',
                               (device,device,device,0,owner,child))
                     c.execute('INSERT INTO usage VALUES(?,?,?)',(device,today(),123 if owner=='p' else 999))
-                data=reports.summary(c,'p','c')
+                c.execute("UPDATE devices SET measurement_mode='windows' WHERE id='d'")
+                first_day = date.fromisoformat(today()) - timedelta(days=6)
+                midnight = datetime.combine(first_day, datetime.min.time(), VIETNAM).astimezone(timezone.utc)
+                c.execute("INSERT INTO policy_revisions VALUES('d:1','d',1,0)")
+                for i, ts in enumerate((midnight, midnight-timedelta(seconds=1))):
+                    c.execute("INSERT INTO events VALUES(?, 'd','c','blocked_app',NULL,0,'d:1',?)",
+                              (ts.isoformat(), str(i)))
+                data=reports.summary(c,'p','c','windows')
+                self.assertEqual(data['blocked_count'], 1)
+                self.assertEqual(data['weeks'][-1]['seconds'], 123)
+                self.assertEqual(reports.summary(c,'p','c','demo')['blocked_count'], 0)
                 with self.assertRaises(HTTPException):
                     report_scope(c,{'role':'parent','owner_id':'p'},'e')
                 with self.assertRaises(HTTPException):
@@ -142,7 +152,15 @@ class ErasureIntegration(unittest.TestCase):
                         did=agent.get(c,'identity')['device_id']
                     agent.add_event('domain_query','lesson.education-001.example')
                     agent.add_event('blocked_domain','games-001.example')
-                    agent.sync()
+                    # One unreadable local record must not block policy or valid events.
+                    with agent.db.connect(write=True) as c:
+                        c.execute('INSERT INTO event_outbox(idempotency_key,payload,created) VALUES(?,?,?)',
+                                  ('damaged-fixture', 'unreadable', time.time()))
+                    self.assertTrue(agent.sync())
+                    with agent.db.connect() as c:
+                        held = c.execute('SELECT idempotency_key,retry_after FROM event_outbox').fetchall()
+                    self.assertEqual([r['idempotency_key'] for r in held], ['damaged-fixture'])
+                    self.assertGreater(held[0]['retry_after'], time.time())
                     report=parent.call('/api/reports/summary')
                     self.assertEqual(report['top_domains'][0]['subject'],'education-001.example')
                     self.assertEqual(report['blocked_count'],1)
@@ -164,6 +182,41 @@ class ErasureIntegration(unittest.TestCase):
                         self.assertEqual(c.execute('SELECT COUNT(*) FROM requests WHERE device_id=?',(did,)).fetchone()[0],0)
                         self.assertIsNotNone(c.execute('SELECT ack_at FROM erase_jobs WHERE device_id=?',(did,)).fetchone()[0])
                     self.assertEqual(agent.snapshot()['requests'],[])
+            finally:
+                lab.close()
+
+    def test_removed_device_can_finish_requested_wipe_after_lost_ack(self):
+        from agent.core import AgentError
+        with tempfile.TemporaryDirectory() as tmp:
+            lab = SecureLab(tmp)
+            try:
+                lab.start('server')
+                parent = lab.parent
+                parent.csrf = parent.call('/api/setup', 'POST', {'password':'coursework-pass-123'})['csrf']
+                with patch.dict(os.environ, {'MMT_SERVER_CA':str(lab.ca),
+                        'MMT_SERVER_CERT_SHA256':lab.environment['MMT_SERVER_CERT_SHA256']}):
+                    agent = Agent(Path(tmp)/'agent.db', parent.url)
+                    agent.pair(parent.pair_code('Con')['code'], True)
+                    device = parent.call('/api/parent/overview')['devices'][0]
+                    parent.call('/api/parent/devices/'+device['id'], 'DELETE', {})
+                    parent.call('/api/parent/children/'+device['child_id']+'/data', 'DELETE', {})
+                    original_http = agent.http
+                    def lose_ack(route, payload=None, **kwargs):
+                        result = original_http(route, payload, **kwargs)
+                        if route.endswith('/receipt') and payload['generation']:
+                            raise AgentError('Lost ACK')
+                        return result
+                    # The wipe-only channel also works while the tray is absent.
+                    from agent.tray_gate import TrayGate
+                    agent.gate = TrayGate()
+                    with patch.object(agent, 'http', side_effect=lose_ack):
+                        agent.sync()
+                    with agent.db.connect() as c:
+                        self.assertEqual(agent.get(c, 'identity')['erasure_generation'], 1)
+                        self.assertEqual(agent.get(c, 'policy', {}), {})
+                    agent.sync()
+                    with agent.db.connect() as c:
+                        self.assertEqual(agent.get(c, 'identity', {}), {})
             finally:
                 lab.close()
 

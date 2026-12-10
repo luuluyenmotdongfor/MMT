@@ -122,10 +122,11 @@ class TCPHandler(socketserver.BaseRequestHandler):
 
 
 class DNSProxy:
-    def __init__(self, policy, port=53, upstream=("1.1.1.1", 53), on_block=None, on_query=None):
+    def __init__(self, policy, port=53, upstream=("1.1.1.1", 53), on_block=None, on_query=None, local_datetime=None):
         self.policy, self.port, self.upstream = policy, int(port), upstream
         self.on_block = on_block
         self.on_query = on_query
+        self.local_datetime = local_datetime
         ipaddress.ip_address(upstream[0])
         if upstream[0] in ("127.0.0.1", "::1") and upstream[1] == port and port != 0:
             raise ValueError("DNS upstream cannot point to this listener")
@@ -196,7 +197,8 @@ class DNSProxy:
                             self.on_query(name)
                         except (ValueError, KeyError):
                             pass
-                    action, reason = decision(name, policy)
+                    at = self.local_datetime() if self.local_datetime else None
+                    action, reason = decision(name, policy, at)
                     target = safe_target(name, policy)
                     if action == "block":
                         response.set_rcode(dns.rcode.NXDOMAIN)
@@ -216,7 +218,7 @@ class DNSProxy:
                     else:
                         response = exchange(query, self.upstream, tcp=tcp)
                         # Block aliases pointing into a denied domain too.
-                        if any(decision(item.target.to_text(), policy)[0] == "block"
+                        if any(decision(item.target.to_text(), policy, at)[0] == "block"
                                for rrset in response.answer if rrset.rdtype == dns.rdatatype.CNAME for item in rrset):
                             response = dns.message.make_response(query)
                             response.set_rcode(dns.rcode.NXDOMAIN)

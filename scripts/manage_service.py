@@ -58,7 +58,13 @@ def main():
         from agent.service_config import save_config
         save_config(args.server_url, args.ca, args.pin)
     if args.action == 'configure':
-        command('sc.exe', 'stop', NAME)
+        import win32service
+        import win32serviceutil
+        status = win32serviceutil.QueryServiceStatus(NAME)[1]
+        if status != win32service.SERVICE_STOPPED:
+            if status != win32service.SERVICE_STOP_PENDING:
+                win32serviceutil.StopService(NAME)
+            win32serviceutil.WaitForServiceStatus(NAME, win32service.SERVICE_STOPPED, 30)
         command('sc.exe', 'start', NAME)
     elif args.action == 'install':
         target = stage_install()

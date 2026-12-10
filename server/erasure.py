@@ -28,9 +28,9 @@ def erase_child(c, child_id, owner_id):
         c.execute('DELETE FROM policy_revisions WHERE device_id=?', (did,))
         c.execute("""UPDATE devices SET name=?,daily_seconds=86400,weekday_seconds=86400,
                    weekend_seconds=86400,lock_on_limit=0,schedule_policy='{}',web_policy='{}',
-                   family_policy='{}',exception_policy='{}',transparency='{}',dns_status='{}',
+                   family_policy=?,exception_policy='{}',transparency='{}',dns_status='{}',
                    control_status='',activity_state='unknown',last_seen=NULL WHERE id=? AND owner_id=?""",
-                  (encrypt('Máy của con', f'devices:{did}:name'), did, owner_id))
+                  (encrypt('Máy của con', f'devices:{did}:name'), encrypt('{}', f'devices:{did}:family'), did, owner_id))
         bump(c, did, owner_id)
         c.execute("""INSERT INTO erase_jobs(device_id,generation,created,ack_at) VALUES(?,1,?,NULL)
                    ON CONFLICT(device_id) DO UPDATE SET generation=generation+1,created=excluded.created,ack_at=NULL""",

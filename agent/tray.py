@@ -64,6 +64,7 @@ def run_tray():
 
     icon = pystray.Icon('OGKAgent', image, 'Đồng Hành đang chạy', menu=pystray.Menu(
         pystray.MenuItem('Ứng dụng này ghi nhận gì về em', lambda _i, _item: root.after(0, show_explain)),
+        pystray.MenuItem('Xin thêm giờ', lambda _i, _item: webbrowser.open('http://127.0.0.1:8765/#extra-time-form')),
         pystray.MenuItem('Hôm nay em đã dùng gì', lambda _i, _item: webbrowser.open('http://127.0.0.1:8765'))))
     notice = tk.Toplevel(root)
     notice.withdraw()
@@ -75,10 +76,11 @@ def run_tray():
     detail = ttk.Label(notice, wraplength=490)
     detail.pack(padx=22, pady=10)
     shown, pending, pause, next_result = '', '', None, None
-    web_report, web_id, feedback_seen = None, '', set()
+    web_report, web_dismiss, web_id, feedback_seen = None, None, '', set()
     web_popup = tk.Toplevel(root)
     web_popup.withdraw()
     web_popup.title('Trang web bị chặn · Đồng Hành')
+    web_popup.attributes('-topmost', True)
     web_popup.geometry('540x260')
     web_title = ttk.Label(web_popup, wraplength=490, font=('Segoe UI', 12, 'bold'))
     web_title.pack(padx=20, pady=14)
@@ -92,7 +94,12 @@ def run_tray():
 
     ttk.Button(web_popup, text='Em nghĩ trang này bị chặn nhầm', command=report_web).pack(padx=10, pady=10)
     ttk.Button(web_popup, text='Xin thêm giờ', command=lambda: webbrowser.open('http://127.0.0.1:8765')).pack(pady=2)
-    web_popup.protocol('WM_DELETE_WINDOW', web_popup.withdraw)
+    def dismiss_web():
+        nonlocal web_dismiss
+        web_dismiss = web_id
+        web_popup.withdraw()
+
+    web_popup.protocol('WM_DELETE_WINDOW', dismiss_web)
 
     def defer():
         nonlocal pause
@@ -117,7 +124,7 @@ def run_tray():
         raise RuntimeError('Không thể thông báo khởi động trong tray.')
 
     def pulse():
-        nonlocal shown, pending, pause, next_result, web_report, web_id
+        nonlocal shown, pending, pause, next_result, web_report, web_dismiss, web_id
         if not icon.visible:
             root.quit()
             return
@@ -133,10 +140,10 @@ def run_tray():
             foreground = 0
         payload = {'session_id': session, 'visible': True, 'shown': shown, 'pause': pause,
                    'sample': asdict(sample), 'foreground_pid': foreground, 'result': next_result,
-                   'web_report': web_report}
+                   'web_report': web_report, 'web_dismiss': web_dismiss}
         pause = None
         next_result = None
-        web_report = None
+        web_report = web_dismiss = None
         try:
             answer = send(port, token, payload)
             if not answer.get('ready'):
@@ -145,13 +152,24 @@ def run_tray():
             icon.stop()
             root.quit()
             return
+        remaining = answer.get('remaining_seconds')
+        tooltip = 'Đồng Hành đang chạy'
+        if remaining is not None:
+            minutes, seconds = divmod(remaining, 60)
+            tooltip = f'Đồng Hành · Còn {minutes} phút {seconds:02} giây'
+        if icon.title != tooltip:
+            icon.title = tooltip
         new = answer.get('notice') or {}
         if new.get('id') != pending:
             pending = new.get('id', '')
             shown = ''
         if pending:
             title.config(text=new.get('title', 'Bố mẹ đặt giới hạn dùng máy'))
-            detail.config(text=str(new.get('description', 'Hãy lưu bài trước khi tiếp tục.'))[:400])
+            message = str(new.get('description', 'Hãy lưu bài trước khi tiếp tục.'))[:400]
+            if 'seconds' in new:
+                action = new.get('action', 'Khóa máy')
+                message += f"\n{action} sau {new['seconds']} giây."
+            detail.config(text=message)
             if not notice.winfo_viewable():
                 notice.deiconify()
                 notice.lift()
@@ -162,7 +180,13 @@ def run_tray():
         if blocked.get('id') and blocked['id'] != web_id:
             web_id = blocked['id']
             web_title.config(text=f"Trang {blocked['subject']} bị chặn")
-            web_detail.config(text=f"Lý do: {blocked['reason']}. Luật do {blocked['actor']} đặt.")
+            reasons = {'category': 'Trang thuộc nhóm nội dung đã giới hạn',
+                       'blocklist': 'Trang có trong danh sách chặn',
+                       'schedule': 'Trang đang ngoài khung giờ được dùng',
+                       'alias': 'Trang chuyển tới một tên miền bị chặn',
+                       'default': 'Chỉ các trang trong danh sách cho phép mới được mở'}
+            reason = reasons.get(blocked['reason'], blocked['reason'])
+            web_detail.config(text=f"{reason}. Luật do {blocked['actor']} đặt.")
             web_popup.deiconify()
             web_popup.lift()
         for item in answer.get('feedback', []):

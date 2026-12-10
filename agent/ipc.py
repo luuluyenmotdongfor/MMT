@@ -2,6 +2,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import threading
+from collections import deque
 import time
 from agent.tray_gate import TrayGate
 
@@ -14,21 +15,25 @@ class Bridge:
         self._lock = threading.RLock()
         self._notice = {}
         self._web_notice = {}
+        self._web_queue = deque(maxlen=16)
         self._shown = ''
         self._events = []
         self._actions = {}
         self._sample = None
         self._feedback = []
+        self._remaining = None
         self.username = None
 
     def reset(self, session_id, username=None):
         with self._lock:
             self._notice = {}
             self._web_notice = {}
+            self._web_queue.clear()
             self._events.clear()
             self._actions.clear()
             self._sample = None
             self._feedback = []
+            self._remaining = None
             self._shown = ''
             self.username = username
             return self.gate.bind(session_id)
@@ -38,6 +43,7 @@ class Bridge:
             self.gate.stop()
             self._notice = {}
             self._web_notice = {}
+            self._web_queue.clear()
             self._sample = None
             self._shown = ''
             self.username = None
@@ -49,7 +55,7 @@ class Bridge:
     def exchange(self, token, data):
         if not isinstance(data, dict) or not self.gate.authentic(token, data.get('session_id')):
             raise PermissionError('Wrong local token or session')
-        if set(data) - {'session_id', 'visible', 'shown', 'pause', 'sample', 'foreground_pid', 'result', 'web_report'} or type(data.get('visible')) is not bool:
+        if set(data) - {'session_id', 'visible', 'shown', 'pause', 'sample', 'foreground_pid', 'result', 'web_report', 'web_dismiss'} or type(data.get('visible')) is not bool:
             raise ValueError('Invalid IPC payload')
         with self._lock:
             if not self.gate.heartbeat(token, data['session_id'], data['visible']):
@@ -64,7 +70,9 @@ class Bridge:
                 self._events.append({'event': 'pause', 'id': data['pause']})
             if data.get('web_report') == self._web_notice.get('id') and self._web_notice.get('id'):
                 self._events.append({'event': 'web_report', 'subject': self._web_notice['subject']})
-                self._web_notice = {}
+            current = self._web_notice.get('id')
+            if current and current in (data.get('web_report'), data.get('web_dismiss')):
+                self._web_notice = self._web_queue.popleft() if self._web_queue else {}
             result = data.get('result')
             if isinstance(result, dict) and set(result) == {'id', 'ok'} and isinstance(result['id'], str) and type(result['ok']) is bool:
                 item = self._actions.get(result['id'])
@@ -73,7 +81,7 @@ class Bridge:
                     item[0].set()
             actions = [{'id': key, 'kind': 'lock'} for key, (signal, _) in self._actions.items() if not signal.is_set()]
             return {'notice': dict(self._notice), 'web_notice': dict(self._web_notice),
-                    'feedback': list(self._feedback), 'actions': actions, 'ready': True}
+                    'remaining_seconds': self._remaining, 'feedback': list(self._feedback), 'actions': actions, 'ready': True}
 
     def sample(self):
         with self._lock:
@@ -85,6 +93,10 @@ class Bridge:
         with self._lock:
             self._notice = dict(payload)
 
+    def set_remaining(self, seconds):
+        with self._lock:
+            self._remaining = seconds
+
     def set_feedback(self, requests):
         with self._lock:
             self._feedback = [{'id': row['id'], 'status': row['status'], 'message': row.get('feedback','')[:300]}
@@ -95,12 +107,19 @@ class Bridge:
         from shared.events import domain_subject
         if not self.gate.ready():
             return
-        subject = domain_subject(subject)
+        subject = domain_subject(subject) if subject else 'trang nội bộ'
         with self._lock:
             if self._web_notice.get('subject') == subject and time.monotonic() - self._web_notice.get('at', 0) < 5:
                 return
-            self._web_notice = {'id': secrets.token_urlsafe(12), 'subject': subject,
+            if any(item['subject'] == subject for item in self._web_queue):
+                return
+            item = {'id': secrets.token_urlsafe(12), 'subject': subject,
                 'reason': str(reason)[:180], 'actor': str(actor)[:80], 'at': time.monotonic()}
+            if self._web_notice:
+                if len(self._web_queue) < self._web_queue.maxlen:
+                    self._web_queue.append(item)
+            else:
+                self._web_notice = item
 
     def shown(self, notice_id):
         with self._lock:

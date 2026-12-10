@@ -16,7 +16,7 @@ PRESETS = {
 
 class FamilyPolicy(RuleModel):
     child_name: str = Field(default="", max_length=60)
-    age_band: Literal["custom", "6-8", "9-11", "12-14"] = "custom"
+    age_band: Literal["custom", "6", "7-11", "12-17", "6-8", "9-11", "12-14"] = "custom"
     group_limits: dict[Category, Annotated[int, Field(ge=0, le=1440, strict=True)]] = Field(default_factory=dict)
 
 
@@ -42,15 +42,15 @@ def day_end_timestamp():
     return datetime.combine(tomorrow, day_time(), VIETNAM).timestamp()
 
 
-def quota_suspended(policy):
-    return policy.get("exceptions", {}).get("suspend_day") == today()
+def quota_suspended(policy, day=None):
+    return policy.get("exceptions", {}).get("suspend_day") == (day or today())
 
 
-def break_until(policy, now):
+def break_until(policy, now, day=None):
     value = policy.get("exceptions", {}).get("break_until", 0)
-    return value if policy.get("day") == today() and value > now else 0
+    return value if policy.get("day") == (day or today()) and value > now else 0
 
 
-def app_granted(policy, app_id, now):
-    return any(g["app_id"] == app_id and g["day"] == today() and g["until"] > now
+def app_granted(policy, app_id, now, day=None):
+    return any(g["app_id"] == app_id and g["day"] == (day or today()) and g["until"] > now
                for g in policy.get("app_grants", []))

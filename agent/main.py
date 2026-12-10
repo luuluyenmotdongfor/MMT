@@ -21,7 +21,7 @@ from shared.family import RequestDetails
 from shared.retention import cleanup, loop as retention_loop
 
 
-async def counter_loop(agent):
+async def counter_loop(agent, wake):
     while True:
         await asyncio.sleep(1)
         if getattr(agent, 'gate', None) and not agent.gate.ready():
@@ -29,7 +29,10 @@ async def counter_loop(agent):
             continue
         await asyncio.to_thread(agent.tick)
         if agent.enforcer:
+            pending = agent.enforcer.pending
             await asyncio.to_thread(agent.enforcer.step)
+            if pending and pending['kind'] == 'remote' and agent.enforcer.pending is not pending:
+                wake.set()
 
 
 async def sync_loop(agent, wake):
@@ -43,11 +46,10 @@ async def sync_loop(agent, wake):
                     c.execute('INSERT INTO activity_events(at,state) VALUES(?,?)',
                               (__import__('time').time(), 'dns_config_changed'))
             agent.dns_warning = warning
-        if not getattr(agent, 'gate', None) or agent.gate.ready():
-            await asyncio.to_thread(agent.sync)
-            bridge = getattr(agent, 'bridge', None)
-            if bridge and bridge.gate.ready():
-                bridge.set_feedback(agent.snapshot()['requests'])
+        await asyncio.to_thread(agent.sync)
+        bridge = getattr(agent, 'bridge', None)
+        if bridge and bridge.gate.ready():
+            bridge.set_feedback(agent.snapshot()['requests'])
         try:
             await asyncio.wait_for(wake.wait(), timeout=60)
         except asyncio.TimeoutError:
@@ -114,13 +116,21 @@ async def lifespan(app):
         port = int(os.getenv("MMT_DNS_PORT", "53"))
         if port:
             def blocked(domain, reason, actor):
-                app.state.agent.add_event('blocked_domain', domain)
+                from shared.events import domain_subject
+                try:
+                    subject = domain_subject(domain)
+                except ValueError:
+                    # An internal name has no public suffix suitable for the event log.
+                    subject = None
+                if subject:
+                    app.state.agent.add_event('blocked_domain', subject)
                 if bridge:
-                    bridge.web_blocked(domain, reason, actor)
+                    bridge.web_blocked(subject, reason, actor)
             app.state.agent.dns = DNSProxy(
                 (lambda: app.state.agent.web_policy() if bridge.gate.ready() else {}) if bridge else app.state.agent.web_policy,
                 port=port,
                 upstream=(os.getenv("MMT_DNS_UPSTREAM", "1.1.1.1"), 53),
+                local_datetime=app.state.agent.trusted_clock.local_datetime,
                 on_block=blocked,
                 on_query=lambda domain: app.state.agent.add_event('domain_query',domain),
             )
@@ -131,7 +141,7 @@ async def lifespan(app):
 
     wake = asyncio.Event()
     tasks = [
-        asyncio.create_task(counter_loop(app.state.agent)),
+        asyncio.create_task(counter_loop(app.state.agent, wake)),
         asyncio.create_task(sync_loop(app.state.agent, wake)),
         asyncio.create_task(watch(app.state.agent, wake)),
         asyncio.create_task(retention_loop(app.state.agent.db, "agent")),

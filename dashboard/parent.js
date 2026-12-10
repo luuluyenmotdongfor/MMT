@@ -1,6 +1,14 @@
 "use strict";
 const lockIds = {};
-let reportSummary=null;
+let reportSummary=null, reportChild="";
+function reportQuery() {
+  return `measurement_mode=${reportMode}${reportChild ? "&child_id="+encodeURIComponent(reportChild) : ""}`;
+}
+async function loadReport() {
+  const query = reportQuery(), session = sessionInfo;
+  const result = await api("/api/reports/summary?"+query);
+  if (query === reportQuery() && session === sessionInfo) reportSummary = result;
+}
 let sessionInfo, overview, page = "overview", reportMode = "windows", policyDevice = "", refreshing = false;
 function requestMarkup(items, actions = true) {
   if (!items.length) return '<p class="muted" style="margin:10px 0">Chưa có yêu cầu. Con có thể gửi từ trang của mình.</p>';
@@ -36,11 +44,11 @@ function render() {
     ${windows.length?`<section class="device-grid">${windows.map(d=>`<article class="card"><div class="row"><h2 style="margin:0">${escapeHtml(d.name)}</h2><span class="badge ${d.online?"online":""}">${d.offline_expired?"Offline quá 72h · giới hạn tạm ngừng":d.online?"Online":"Offline"}</span></div><p class="muted">${escapeHtml(d.control_status)}</p><p>Khóa khi hết hạn mức: <strong>${d.lock_on_limit?"Đang bật":"Đang tắt"}</strong></p><div class="form-actions" style="flex-wrap:wrap;justify-content:flex-start"><button class="secondary small" data-auto="${d.id}" data-enabled="${!d.lock_on_limit}">${d.lock_on_limit?"Tắt khóa tự động":"Bật khóa tự động"}</button><button class="small" data-lock="${d.id}" ${!d.online||!d.control_ready?"disabled":""}>Nhắc & khóa sau 30 giây</button><button class="small" data-urgent="${d.id}" data-urgent-action="lock" ${!d.online?"disabled":""}>Khóa ngay</button><button class="secondary small" data-urgent="${d.id}" data-urgent-action="unlock" ${!d.online?"disabled":""}>Cho dùng lại 15 phút</button><button class="secondary small" data-urgent="${d.id}" data-urgent-action="add_time" ${!d.online?"disabled":""}>Cộng 15 phút</button></div><p class="muted small-text">Hạn mức ${duration(d.daily_seconds)} + ${duration(d.bonus_seconds)} được cộng; đã dùng ${duration(d.used_seconds)}. Lệnh hết hạn sau 120 giây.</p>${renderExceptions(d)}</article>`).join("")}</section>`:'<section class="card"><p>Chưa có hồ sơ Windows. Chạy run_windows.cmd và ghép thiết bị trước.</p></section>'}
     <div class="section-head"><h2>Lịch sử lệnh từ phụ huynh</h2><p class="muted small-text">Yêu cầu hủy cần agent xác nhận; không thể thu hồi khi Windows đã nhận lệnh khóa.</p></div><section class="card">${(overview.commands||[]).length?overview.commands.map(c=>`<article class="request"><div class="row"><strong>${escapeHtml(c.name)}</strong>${controlBadge(c.status)}</div><p class="small-text">${escapeHtml(c.detail)}</p><div class="row"><span class="muted small-text">${new Date(c.created*1000).toLocaleString("vi-VN",{timeZone:"Asia/Ho_Chi_Minh"})}</span>${["queued","warning"].includes(c.status)?`<button class="ghost small" data-cancel-lock="${c.id}">Hủy lệnh</button>`:""}</div></article>`).join(""):'<p class="muted">Chưa gửi lệnh. Kết quả sẽ cập nhật sau mỗi nhịp đồng bộ.</p>'}</section>`;
   } else {
-    const days=week.map(d=>({...d,seconds:reportMode==="windows"?(d.windows_seconds||0):(d.demo_seconds||0)}));
+    const days=reportSummary?.week || (reportChild ? [] : week).map(d=>({...d,seconds:reportMode==="windows"?(d.windows_seconds||0):(d.demo_seconds||0)}));
     const total = days.reduce((s,d)=>s+d.seconds,0), max = Math.max(60,...days.map(d=>d.seconds));
-    $("#view").innerHTML = `<section class="heading"><div class="eyebrow">Nhìn lại cùng con</div><h1>Báo cáo 7 ngày</h1><p>${reportMode==="windows"?"Thời gian hoạt động do agent Windows ghi nhận.":"Thời gian từ bộ đếm demo bằng nút; không phải hoạt động Windows."}</p></section><div class="row" style="justify-content:flex-start;margin-bottom:18px"><button data-report="windows" class="${reportMode==="windows"?"":"ghost"}">Hoạt động Windows</button><button data-report="demo" class="${reportMode==="demo"?"":"ghost"}">Dữ liệu demo</button></div><div class="report"><section class="card"><div class="row"><h2 style="margin:0">Thời gian mỗi ngày</h2><span class="badge">UTC+7</span></div><div class="chart" aria-label="Biểu đồ thời gian 7 ngày">${days.map(d=>`<div class="bar-group"><span class="bar-value">${duration(d.seconds)}</span><div class="bar-track"><div class="bar-fill" style="height:${100*d.seconds/max}%"></div></div><span class="bar-label">${d.day.slice(8)}/${d.day.slice(5,7)}</span></div>`).join("")}</div></section><section class="card"><div class="stat-label">Tổng thời gian 7 ngày</div><div class="stat-value">${duration(total)}</div><p class="muted small-text">${reportMode==="windows"?"Chỉ tính các khoảng đang hoạt động trong phiên Windows, theo ngưỡng nghỉ của agent. Bảng bên dưới thống kê ứng dụng ở phía trước khi con hoạt động.":"Chỉ gồm thời gian khi bộ đếm demo đang chạy."} Ngày chưa sử dụng có giá trị 0.</p><hr style="border:0;border-top:1px solid var(--line);margin:25px 0"><strong class="small-text">Minh bạch với con</strong><p class="muted small-text" style="margin-top:8px">Không chụp màn hình hoặc đọc tin nhắn. Báo cáo ứng dụng không gồm tên tài liệu hoặc URL đã mở.</p></section></div>`;
-    if(reportMode==="windows")$("#view").innerHTML+=renderAppReport(overview.applications||[]);
-    if(reportSummary){const d=reportSummary;$("#view").innerHTML+=`<section class="card"><h2>Trang và lần chặn · 7 ngày</h2><p>Đã chặn ${d.blocked_count} lần.</p><h3>Top 10 ứng dụng</h3>${d.top_apps.map(a=>`<p>${escapeHtml(a.subject)} · ${duration(a.seconds)}</p>`).join("")||"Chưa có dữ liệu"}<h3>Top 10 tên miền</h3>${d.top_domains.map(a=>`<p>${escapeHtml(a.subject)} · ${a.queries} lượt DNS</p>`).join("")||"Chưa có dữ liệu"}<div class="form-actions"><button data-export="csv">Tải CSV tuần</button><button data-export="pdf">Tải PDF tuần</button></div></section>`;}
+    $("#view").innerHTML = `<section class="heading"><div class="eyebrow">Nhìn lại cùng con</div><h1>Báo cáo 7 ngày</h1><p>${reportMode==="windows"?"Thời gian hoạt động do agent Windows ghi nhận.":"Thời gian từ bộ đếm demo bằng nút; không phải hoạt động Windows."}</p></section><div class="row" style="justify-content:flex-start;margin-bottom:18px"><label>Hồ sơ trẻ<select data-report-child><option value="">Tất cả các con</option>${(overview.children||[]).map(c=>`<option value="${escapeHtml(c.id)}" ${c.id===reportChild?"selected":""}>${escapeHtml(c.name)}</option>`).join("")}</select></label><button data-report="windows" class="${reportMode==="windows"?"":"ghost"}">Hoạt động Windows</button><button data-report="demo" class="${reportMode==="demo"?"":"ghost"}">Dữ liệu demo</button></div><div class="report"><section class="card"><div class="row"><h2 style="margin:0">Thời gian mỗi ngày</h2><span class="badge">UTC+7</span></div><div class="chart" aria-label="Biểu đồ thời gian 7 ngày">${days.map(d=>`<div class="bar-group"><span class="bar-value">${duration(d.seconds)}</span><div class="bar-track"><div class="bar-fill" style="height:${100*d.seconds/max}%"></div></div><span class="bar-label">${d.day.slice(8)}/${d.day.slice(5,7)}</span></div>`).join("")}</div></section><section class="card"><div class="stat-label">Tổng thời gian 7 ngày</div><div class="stat-value">${duration(total)}</div><p class="muted small-text">${reportMode==="windows"?"Chỉ tính các khoảng đang hoạt động trong phiên Windows, theo ngưỡng nghỉ của agent. Bảng bên dưới thống kê ứng dụng ở phía trước khi con hoạt động.":"Chỉ gồm thời gian khi bộ đếm demo đang chạy."} Ngày chưa sử dụng có giá trị 0.</p><hr style="border:0;border-top:1px solid var(--line);margin:25px 0"><strong class="small-text">Minh bạch với con</strong><p class="muted small-text" style="margin-top:8px">Không chụp màn hình hoặc đọc tin nhắn. Báo cáo ứng dụng không gồm tên tài liệu hoặc URL đã mở.</p></section></div>`;
+    if(reportMode==="windows")$("#view").innerHTML+=renderAppReport((overview.applications||[]).filter(a=>!reportChild||devices.some(d=>d.id===a.device_id&&d.child_id===reportChild)));
+    if(reportSummary){const d=reportSummary;$("#view").innerHTML+=childWeekChart((d.weeks||[]).map(w=>({day:`${w.start} – ${w.end}`, seconds:w.seconds})), "Thời gian dùng máy theo tuần");$("#view").innerHTML+=`<section class="card"><h2>Trang và lần chặn · 7 ngày</h2><p>Đã chặn ${d.blocked_count} lần.</p><h3>Top 10 ứng dụng</h3>${d.top_apps.map(a=>`<p>${escapeHtml(a.subject)} · ${duration(a.seconds)}</p>`).join("")||"Chưa có dữ liệu"}<h3>Top 10 tên miền</h3>${d.top_domains.map(a=>`<p>${escapeHtml(a.subject)} · ${a.queries} lượt DNS</p>`).join("")||"Chưa có dữ liệu"}<div class="form-actions"><button data-export="csv">Tải CSV tuần</button><button data-export="pdf">Tải PDF tuần</button></div></section>`;}
   }
 }
 async function refresh() {
@@ -48,7 +56,7 @@ async function refresh() {
   refreshing = true;
   try {
     overview = await api("/api/parent/overview");
-    if(page==="reports")reportSummary=await api("/api/reports/summary");
+    if(page==="reports")await loadReport();
     if(page==="audit")auditData=await api(`/api/parent/audit?offset=${auditOffset}&limit=20`);
     $("#connection").className = "badge online";
     $("#connection").innerHTML = '<span class="dot"></span>Đã kết nối';
@@ -59,9 +67,17 @@ async function refresh() {
     if (error.status === 401) { sessionInfo.authenticated=false; await loadSession(); }
   } finally { refreshing=false; }
 }
+async function showChildReport(mode) {
+  reportMode = mode;
+  const session = sessionInfo;
+  const [data,audit] = await Promise.all([api("/api/reports/summary?measurement_mode="+mode), api("/api/child/audit")]);
+  if (reportMode !== mode || session !== sessionInfo) return;
+  $("#view").innerHTML=`<section class="card"><h1>Hôm nay em đã dùng gì</h1><div><button data-child-mode="windows" aria-pressed="${mode==="windows"}">Hoạt động Windows</button> <button data-child-mode="demo" aria-pressed="${mode==="demo"}">Dữ liệu demo</button></div><p>Em đã dùng ${duration(data.today_seconds)} hôm nay. Bố mẹ xem cùng các số liệu này.</p>${childWeekChart(data.week)}<h2>Ứng dụng em dùng nhiều</h2>${data.top_apps.map(a=>`<p>${escapeHtml(a.subject)}: ${duration(a.seconds)}</p>`).join("")||"Chưa có"}<h2>Trang em ghé</h2>${data.top_domains.map(a=>`<p>${escapeHtml(a.subject)}: ${a.queries} lượt</p>`).join("")||"Chưa có"}<p>Đã chặn ${data.blocked_count} lần.</p><h2>Nhật ký bố mẹ đổi luật</h2>${childAudit(audit.items)}</section>`;
+}
+
 async function loadSession() {
   try {
-    overview=null; auditData=null; $("#view").innerHTML="";
+    overview=null; auditData=null; reportSummary=null; reportChild=""; reportMode="windows"; $("#view").innerHTML="";
     sessionInfo = await api("/api/session"); csrf=sessionInfo.csrf || "";
     document.querySelectorAll("[data-page]").forEach(b=>{b.hidden=sessionInfo.role!=="parent";});
     $("#auth").hidden = sessionInfo.authenticated; $("#app").hidden = !sessionInfo.authenticated;
@@ -71,8 +87,7 @@ async function loadSession() {
     $("#password").autocomplete = sessionInfo.setup_required ? "new-password" : "current-password";
     $("#auth-submit").disabled=false;
     if(sessionInfo.authenticated && sessionInfo.role === "child-view"){
-      const data=await api("/api/reports/summary"), audit=await api("/api/child/audit");
-      $("#view").innerHTML=`<section class="card"><h1>Hôm nay em đã dùng gì</h1><p>Em đã dùng ${duration(data.today_seconds)} hôm nay. Bố mẹ xem cùng các số liệu này.</p><h2>7 ngày qua</h2>${data.week.map(d=>`<p>${escapeHtml(d.day)}: ${duration(d.seconds)}</p>`).join("")}<h2>Ứng dụng em dùng nhiều</h2>${data.top_apps.map(a=>`<p>${escapeHtml(a.subject)}: ${duration(a.seconds)}</p>`).join("")||"Chưa có"}<h2>Trang em ghé</h2>${data.top_domains.map(a=>`<p>${escapeHtml(a.subject)}: ${a.queries} lượt</p>`).join("")||"Chưa có"}<p>Đã chặn ${data.blocked_count} lần.</p><h2>Nhật ký bố mẹ đổi luật</h2>${audit.items.map(a=>`<p>${escapeHtml(a.action)} · ${escapeHtml(a.actor)} · ${escapeHtml(JSON.stringify(a.new_value))}</p>`).join("")||"Chưa có thay đổi."}</section>`;
+      await showChildReport(reportMode);
     } else if(sessionInfo.authenticated && sessionInfo.role === "admin"){
       $("#view").innerHTML='<section class="card"><h1>Quản trị hệ thống</h1><p>Tài khoản này quản lý người dùng qua API quản trị, không tự có quyền xem báo cáo của trẻ.</p></section>';
     } else if(sessionInfo.authenticated) await refresh();
@@ -84,16 +99,28 @@ $("#auth-form").addEventListener("submit", async event => {
   catch(error){$("#auth-error").textContent=error.message;} finally{button.disabled=false;}
 });
 $("#logout").addEventListener("click",async()=>{try{await api("/api/logout","POST",{});await loadSession();}catch(e){toast(e.message);}});
+async function changeReport() {
+  reportSummary = null;
+  render();
+  try { await loadReport(); render(); } catch(error) { toast(error.message); }
+}
+document.addEventListener("change", async event => {
+  if (event.target.matches("[data-report-child]")) {
+    reportChild = event.target.value;
+    await changeReport();
+  }
+});
 document.addEventListener("click", async event => {
   const target=event.target.closest("button"); if(!target)return;
   if(target.hasAttribute("data-close"))target.closest("dialog").close();
-  if(target.dataset.report){reportMode=target.dataset.report;render();}
-  if(target.dataset.export){try{const response=await fetch(`/api/reports/export?format=${target.dataset.export}`,{credentials:"same-origin"});if(!response.ok)throw new Error("Không tải được báo cáo.");const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=`ogk-week.${target.dataset.export}`;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}catch(e){toast(e.message);}}
+  if(target.dataset.childMode && sessionInfo?.role==="child-view"){try{await showChildReport(target.dataset.childMode);}catch(error){toast(error.message);}return;}
+  if(target.dataset.report){reportMode=target.dataset.report;await changeReport();}
+  if(target.dataset.export){try{const response=await fetch(`/api/reports/export?format=${target.dataset.export}&${reportQuery()}`,{credentials:"same-origin"});if(!response.ok)throw new Error("Không tải được báo cáo.");const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=`ogk-week.${target.dataset.export}`;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}catch(e){toast(e.message);}}
   if(target.dataset.page||target.dataset.goto){page=target.dataset.page||target.dataset.goto;render();if(page==="audit"||page==="reports")await refresh();}
   if(target.hasAttribute("data-add")){$("#pair-form").hidden=false;$("#pair-result").hidden=true;$("#pair-form").reset();$("#pair-error").textContent="";const children=await api("/api/parent/children");$("#pair-child").innerHTML='<option value="">Tạo hồ sơ mới</option>'+children.items.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");$("#pair-target").innerHTML='<option value="">Máy mới</option>'+overview.devices.map(d=>`<option value="${d.id}">${escapeHtml(d.name)} (ghép lại)</option>`).join("");$("#pair-dialog").showModal();}
   if(target.dataset.policy){const device=overview.devices.find(d=>d.id===target.dataset.policy);policyDevice=device.id;$("#policy-device").textContent=device.name;$("#weekday-minutes").value=(device.weekday_seconds||device.daily_seconds)/60;$("#weekend-minutes").value=(device.weekend_seconds||device.daily_seconds)/60;$("#policy-error").textContent="";$("#policy-dialog").showModal();}
   if(target.dataset.lock){const id=target.dataset.lock;lockIds[id] ||= crypto.randomUUID();target.disabled=true;try{await api(`/api/parent/devices/${id}/commands`,"POST",{id:lockIds[id]});delete lockIds[id];toast("Đã gửi. Con sẽ thấy cửa sổ nhắc lưu bài trước khi khóa.");await refresh();}catch(e){toast(e.message);}finally{target.disabled=false;}}
-  if(target.dataset.urgent){target.disabled=true;try{const action=target.dataset.urgentAction;await api(`/api/parent/devices/${target.dataset.urgent}/urgent`,"POST",{id:crypto.randomUUID(),action});toast("Đã gửi lệnh khẩn qua WebSocket. Chờ thiết bị xác nhận.");await refresh();}catch(e){toast(e.message);}finally{target.disabled=false;}}
+  if(target.dataset.urgent){target.disabled=true;const action=target.dataset.urgentAction,key=target.dataset.urgent+':'+action;lockIds[key]||=crypto.randomUUID();try{await api(`/api/parent/devices/${target.dataset.urgent}/urgent`,"POST",{id:lockIds[key],action});delete lockIds[key];toast("Đã gửi lệnh khẩn qua WebSocket. Chờ thiết bị xác nhận.");await refresh();}catch(e){toast(e.message);}finally{target.disabled=false;}}
   if(target.dataset.auto){target.disabled=true;try{await api(`/api/parent/devices/${target.dataset.auto}/control-policy`,"PUT",{lock_on_limit:target.dataset.enabled==="true"});toast("Đã lưu; agent sẽ báo khi đã nhận chính sách.");await refresh();}catch(e){toast(e.message);}finally{target.disabled=false;}}
   if(target.dataset.cancelLock){target.disabled=true;try{await api(`/api/parent/commands/${target.dataset.cancelLock}/cancel`,"POST",{});toast("Đang gửi yêu cầu hủy; chờ agent xác nhận.");await refresh();}catch(e){toast(e.message);}finally{target.disabled=false;}}
   if(target.dataset.decision){target.disabled=true;try{await api(`/api/parent/requests/${target.dataset.decision}/decision`,"POST",{approved:target.dataset.approve==="true",feedback:target.closest(".request").querySelector("[data-feedback]")?.value||""});toast(target.dataset.approve==="true"?"Đã duyệt yêu cầu của con.":"Đã từ chối yêu cầu.");await refresh();}catch(e){toast(e.message);}finally{target.disabled=false;}}

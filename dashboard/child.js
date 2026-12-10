@@ -41,8 +41,8 @@ async function refreshChild(){
       $("#child-week").innerHTML=`<table class="week-table"><thead><tr><th>Ngày (UTC+7)</th><th>Thời gian</th></tr></thead><tbody>${(s.week||[]).map(d=>`<tr><td>${escapeHtml(d.day)}</td><td>${duration(d.seconds)}</td></tr>`).join("")}</tbody></table>`;
       $("#child-week-apps").innerHTML=(s.applications?.items||[]).filter(a=>a.week_seconds).sort((a,b)=>b.week_seconds-a.week_seconds).map(a=>`<div class="row" style="padding:10px 0"><span>${escapeHtml(a.rule?.label||a.name)}</span><strong>${duration(a.week_seconds)}</strong></div>`).join("");
       const report=s.report||{};
-      $("#child-summary").innerHTML=`<p>Hôm nay: ${duration(report.today_seconds||0)} · Đã chặn ${report.blocked_count||0} lần.</p><p>Ứng dụng: ${(report.top_apps||[]).map(a=>`${escapeHtml(a.subject)} (${duration(a.seconds)})`).join(", ")||"Chưa có"}</p><p>Trang web: ${(report.top_domains||[]).map(a=>`${escapeHtml(a.subject)} (${a.queries} lượt)`).join(", ")||"Chưa có"}</p>`;
-      $("#child-audit").innerHTML=(s.audit||[]).map(a=>`<p>${escapeHtml(a.action)} · ${escapeHtml(a.actor)} · ${escapeHtml(JSON.stringify(a.new_value))}</p>`).join("")||"Chưa có thay đổi luật.";
+      $("#child-summary").innerHTML=`${childWeekChart(report.week||s.week)}<p>Hôm nay: ${duration(report.today_seconds||0)} · Đã chặn ${report.blocked_count||0} lần.</p><p>Ứng dụng: ${(report.top_apps||[]).map(a=>`${escapeHtml(a.subject)} (${duration(a.seconds)})`).join(", ")||"Chưa có"}</p><p>Trang web: ${(report.top_domains||[]).map(a=>`${escapeHtml(a.subject)} (${a.queries} lượt)`).join(", ")||"Chưa có"}</p>`;
+      $("#child-audit").innerHTML=childAudit(s.audit);
       $("#transparency-state").textContent=s.transparency?.acknowledged?`Con đã xác nhận đọc bản giải thích ${s.transparency.version} lúc ${localTime(s.transparency.at)}.`:"Chưa ghi nhận xác nhận đọc giải thích từ con.";
       $("#acknowledge").textContent=s.transparency?.acknowledged?"Con muốn xem lại và trao đổi thêm":"Con đã đọc và hiểu giải thích";
       $("#activity-log-card").hidden=!windows;

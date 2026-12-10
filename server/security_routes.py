@@ -26,12 +26,12 @@ from server.access import (
     own_device,
 )
 from server.security import hash_password, verify_password, same_origin, RateLimit
-from server.audit import audit, decode
+from server.audit import audit, child_entries
 from server.policies import policy_snapshot, read_text, bump
 from server.tokens import issue, revoke
 from shared.crypto import b64, encrypt, seal_json, open_json, decrypt
 from shared.events import EventBatch
-from shared.policy import canonical
+from shared.policy import canonical, erasure_proof
 from server import reports
 from server.erasure import erase_child, require_ack
 
@@ -458,6 +458,7 @@ def enroll(body: Enrollment, request: Request):
         key = b64(os.urandom(32))
         if code["target_device_id"]:
             old = own_device(c, did, owner)
+            require_ack(c, did)
             if old["measurement_mode"] != body.measurement_mode:
                 raise HTTPException(409, "Không đổi loại đo khi ghép lại.")
             revoke(c, did, "parent_reenrollment")
@@ -687,15 +688,43 @@ class ErasureAck(Body):
 @router.post('/api/agent/erasure/ack')
 def erasure_ack(body: ErasureAck, request: Request, d=Depends(device)):
     with request.app.state.db.connect(write=True) as c:
-        row = c.execute('SELECT generation FROM erase_jobs WHERE device_id=?', (d['id'],)).fetchone()
-        if not row or row['generation'] != body.generation:
-            raise HTTPException(409,'Phiên xóa không hợp lệ.')
-        c.execute('UPDATE erase_jobs SET ack_at=? WHERE device_id=? AND generation=?',
-                  (time.time(),d['id'],body.generation))
-        revoke(c,d['id'],'child_data_erased')
-        c.execute('UPDATE devices SET revoked_at=?,needs_reenroll=1 WHERE id=? AND owner_id=?',
-                  (time.time(),d['id'],d['owner_id']))
+        return confirm_erasure(c, d, body.generation)
+
+
+def confirm_erasure(c, d, generation):
+    row = c.execute('SELECT generation,ack_at FROM erase_jobs WHERE device_id=?', (d['id'],)).fetchone()
+    if not row or row['generation'] != generation:
+        raise HTTPException(409,'Phiên xóa không hợp lệ.')
+    if row['ack_at'] is not None:
+        return {'ok': True}
+    c.execute('UPDATE erase_jobs SET ack_at=? WHERE device_id=? AND generation=?',
+              (time.time(),d['id'],generation))
+    revoke(c,d['id'],'child_data_erased')
+    c.execute('UPDATE devices SET revoked_at=?,needs_reenroll=1 WHERE id=? AND owner_id=?',
+              (time.time(),d['id'],d['owner_id']))
     return {'ok':True}
+
+
+class ErasureReceipt(Body):
+    device_id: str = Field(min_length=1, max_length=64)
+    generation: int = Field(default=0, ge=0, strict=True)
+    proof: str = Field(pattern=r'^[0-9a-f]{64}$')
+
+
+@router.post('/api/agent/erasure/receipt')
+def offline_erasure(body: ErasureReceipt, request: Request):
+    # A pairing-specific proof grants only polling for a wipe or acknowledging
+    # that generation. A removed device never regains access to policy or data.
+    with request.app.state.db.connect(write=bool(body.generation)) as c:
+        row = c.execute('SELECT id,owner_id,policy_key FROM devices WHERE id=?',
+                        (body.device_id,)).fetchone()
+        key = decrypt(row['policy_key'], f'devices:{body.device_id}:policy_key') if row and row['policy_key'] else None
+        if not key or not hmac.compare_digest(body.proof, erasure_proof(key, body.device_id, body.generation)):
+            raise HTTPException(401, 'Không xác thực được biên nhận xóa.')
+        if body.generation:
+            return confirm_erasure(c, row, body.generation)
+        job = c.execute('SELECT generation,ack_at FROM erase_jobs WHERE device_id=?', (row['id'],)).fetchone()
+        return {'generation': job['generation'] if job else 0, 'acknowledged': bool(job and job['ack_at'])}
 
 
 class UninstallAuthorization(Body):
@@ -704,6 +733,7 @@ class UninstallAuthorization(Body):
 
 @router.post('/api/agent/uninstall/authorize')
 def authorize_uninstall(body: UninstallAuthorization, request: Request, d=Depends(device)):
+    limiter.check(('uninstall', request.client.host))
     denied=False
     with request.app.state.db.connect(write=True) as c:
         owner=c.execute("SELECT id,password_hash,failed_attempts,locked_until FROM users WHERE id=? AND role='parent' AND enabled=1",
@@ -711,7 +741,7 @@ def authorize_uninstall(body: UninstallAuthorization, request: Request, d=Depend
         if not owner or owner['locked_until'] > time.time():
             raise HTTPException(423,'Tài khoản phụ huynh đang khóa; thử lại sau.')
         if not verify_password(body.password,owner['password_hash']):
-            failures=owner['failed_attempts']+1
+            failures = (owner['failed_attempts'] if not owner['locked_until'] else 0) + 1
             c.execute('UPDATE users SET failed_attempts=?,locked_until=? WHERE id=?',
                       (failures,time.time()+900 if failures>=5 else 0,owner['id']))
             denied=True
@@ -772,18 +802,19 @@ def report_scope(c, u, child_id):
 
 
 @router.get('/api/reports/summary')
-def report_summary(request: Request, child_id: str | None = None, u=Depends(session_user)):
+def report_summary(request: Request, child_id: str | None = None,
+                   measurement_mode: Literal['demo','windows'] | None = None, u=Depends(session_user)):
     with request.app.state.db.connect() as c:
         cid = report_scope(c, u, child_id)
-        return reports.summary(c, u['owner_id'], cid)
+        return reports.summary(c, u['owner_id'], cid, measurement_mode)
 
 
 @router.get('/api/reports/export')
 def report_export(request: Request, format: Literal['csv','pdf'], child_id: str | None = None,
-                  u=Depends(session_user)):
+                  measurement_mode: Literal['demo','windows'] | None = None, u=Depends(session_user)):
     with request.app.state.db.connect() as c:
         cid = report_scope(c, u, child_id)
-        data = reports.summary(c, u['owner_id'], cid)
+        data = reports.summary(c, u['owner_id'], cid, measurement_mode)
     content = reports.csv_bytes(data) if format == 'csv' else reports.pdf_bytes(data)
     return Response(content, media_type='text/csv; charset=utf-8' if format == 'csv' else 'application/pdf',
                     headers={'Content-Disposition':f'attachment; filename="ogk-week.{format}"'})
@@ -799,11 +830,5 @@ def child_audit(
     if u["role"] != "child-view":
         raise HTTPException(403, "Cần vai trò child-view.")
     with request.app.state.db.connect() as c:
-        rows = c.execute(
-            "SELECT * FROM audit_logs WHERE owner_id=? AND child_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
-            (u["owner_id"], u["child_id"], limit, offset),
-        ).fetchall()
-    result = [decode(r) for r in rows]
-    for r in result:
-        r["ip_address"] = "hidden-for-child"
+        result = child_entries(c, u['owner_id'], u['child_id'], limit, offset)
     return {"items": result, "offset": offset, "limit": limit}

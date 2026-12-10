@@ -38,7 +38,7 @@ def spawn_tray(session_id, port, token):
             raise FileNotFoundError(python)
         process, thread, pid, _ = win32process.CreateProcessAsUser(
             user_token, python, subprocess.list2cmdline([python, '-m', 'agent.tray']),
-            None, None, False, win32con.CREATE_UNICODE_ENVIRONMENT, env, str(ROOT), startup)
+            None, None, False, win32con.CREATE_UNICODE_ENVIRONMENT | subprocess.CREATE_NO_WINDOW, env, str(ROOT), startup)
         thread.Close()
         return process, pid, psutil.Process(pid).username()
     finally:

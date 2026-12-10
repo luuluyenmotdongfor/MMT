@@ -47,6 +47,8 @@ class FileHashes:
 class WindowsApplications:
     def __init__(self):
         self.hashes, self.observed = FileHashes(), {}
+        self.original_names = {}
+        self.known_name = None
         self.supported = sys.platform == "win32"
         self.initialization_error = ""
         if not self.supported:
@@ -87,12 +89,42 @@ class WindowsApplications:
             raise OSError("Không xác định được phiên của tiến trình.")
         return result.value
 
+    def original_name(self, path, digest):
+        # Version resources are part of the hashed image. Keep the cache keyed
+        # by content so that a rename cannot change the reported original name.
+        if digest not in self.original_names:
+            import win32api
+            import pywintypes
+            original = None
+            try:
+                translations = win32api.GetFileVersionInfo(path, r'\VarFileInfo\Translation')
+                for lang, codepage in translations:
+                    field = rf'\StringFileInfo\{lang:04x}{codepage:04x}\OriginalFilename'
+                    value = win32api.GetFileVersionInfo(path, field)
+                    if value:
+                        original = ntpath.basename(value).casefold()
+                        break
+            except (OSError, pywintypes.error):
+                pass
+            if len(self.original_names) >= 200:
+                self.original_names.clear()
+            self.original_names[digest] = original
+        return self.original_names[digest]
+
     def protection(self, pid, path, digest):
         name = ntpath.basename(path).lower()
-        if pid in self.protected_pids or digest == self.self_hash or name in PROTECTED_NAMES:
+        if pid in self.protected_pids or digest == self.self_hash:
             return "Giữ Windows, agent, công cụ làm bài và trình duyệt dashboard hoạt động."
         if ntpath.normcase(path).startswith(self.windows_dir) and name not in ("notepad.exe", "mspaint.exe"):
             return "Thành phần trong thư mục Windows được bảo vệ."
+        if name in PROTECTED_NAMES:
+            original = self.original_name(path, digest)
+            # Tool distributions can use a different internal name. Keep their
+            # exemption unless the same hash was seen under that original name.
+            identified_other = (original and original not in PROTECTED_NAMES and self.known_name
+                                and self.known_name(digest) == original)
+            if not identified_other:
+                return "Giữ công cụ hệ thống, học tập và trình duyệt hoạt động."
         return ""
 
     def record(self, proc):

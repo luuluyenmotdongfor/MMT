@@ -65,6 +65,19 @@ class AppTests(unittest.TestCase):
         counts={r["app_id"]:r["used_seconds"] for r in self.apps.snapshot()["items"]}
         self.assertEqual(counts,{APP_ID:2,"b"*64:1})
 
+    def test_stop_event_uses_measured_foreground_duration(self):
+        with patch.object(self.agent, 'add_event') as add:
+            self.apps.observe(2, 'active')
+            self.apps.observe(1, 'active')
+            self.apps.observe(0, 'idle')
+            self.apps.observe(0, 'idle')
+        add.assert_called_once_with('app_stop', self.provider.value['name'], 3)
+
+    def test_original_observation_survives_restart_without_exposing_it_in_report(self):
+        fresh = AppTracker(self.agent, self.provider)
+        self.assertEqual(fresh.known_name(APP_ID), 'game.exe')
+        self.assertNotIn('source_name', fresh.snapshot()['items'][0])
+
     def test_restart_does_not_count_closed_interval(self):
         self.apps.observe(2,"active")
         fresh=AppTracker(self.agent,self.provider)

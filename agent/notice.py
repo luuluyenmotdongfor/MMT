@@ -131,7 +131,8 @@ def desktop_main():
                 notice_id = payload.get("id", "")
                 if notice_id:
                     title.set(payload["title"])
-                    seconds.set(f"{payload.get('action', 'Khóa')} sau {payload['seconds']} giây")
+                    seconds.set(f"{payload.get('action', 'Khóa')} sau {payload['seconds']} giây"
+                                if 'seconds' in payload else '')
                     description.set(payload.get("description", "Hãy lưu công việc đang làm. Windows sẽ khóa màn hình; các ứng dụng vẫn mở. Đăng nhập Windows để quay lại."))
                     if state["id"] != notice_id:
                         root.deiconify()

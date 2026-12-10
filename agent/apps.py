@@ -24,41 +24,55 @@ class AppTracker:
         self.agent, self.provider, self.db = agent, provider, agent.db
         self.db.initialize(SCHEMA)
         with self.db.connect(write=True) as c:
+            if 'source_name' not in {r[1] for r in c.execute('PRAGMA table_info(applications)')}:
+                c.execute("ALTER TABLE applications ADD COLUMN source_name TEXT NOT NULL DEFAULT ''")
+                c.execute("UPDATE applications SET source_name=name WHERE protected_reason=''")
             c.execute("UPDATE applications SET exe_path=''")
+        if hasattr(provider, 'known_name'):
+            provider.known_name = self.known_name
         self.previous = None
         self.fractions = {}
-        self.day = today()
+        self.session_seconds = 0
+        self.day = self.current_day()
         self.error = ""
         self.foreground_name = ""
 
+    def known_name(self, digest):
+        with self.db.connect() as c:
+            row = c.execute('SELECT source_name FROM applications WHERE app_id=?', (digest,)).fetchone()
+        return row['source_name'].casefold() if row else None
+
+    def current_day(self):
+        clock = self.agent.trusted_clock
+        return clock.day() if clock.anchor else today()
+
+    def stop_foreground(self):
+        if self.previous and self.foreground_name:
+            self.agent.add_event('app_stop', self.foreground_name, min(86400, self.session_seconds))
+        self.previous, self.foreground_name, self.session_seconds = None, "", 0
+
     def observe(self, elapsed, state):
-        if self.day != today():
-            self.day, self.previous, self.fractions = today(), None, {}
+        day = self.current_day()
+        if self.day != day:
+            self.stop_foreground()
+            self.day, self.fractions = day, {}
         if state != "active":
-            if self.previous and self.foreground_name:
-                self.agent.add_event('app_stop',self.foreground_name)
-            self.previous = None
-            self.foreground_name = ""
+            self.stop_foreground()
             return
         try:
             app = self.provider.foreground()
             self.error = ""
         except OSError as error:
-            self.error, self.previous = str(error), None
-            self.foreground_name = ""
+            self.error = str(error)
+            self.stop_foreground()
             return
         if not app:
-            if self.previous and self.foreground_name:
-                self.agent.add_event('app_stop',self.foreground_name)
-            self.previous = None
-            self.foreground_name = ""
+            self.stop_foreground()
             return
         app_id = app["app_id"]
-        if self.previous != app_id:
-            if self.previous and self.foreground_name:
-                self.agent.add_event('app_stop',self.foreground_name)
-            self.agent.add_event('app_start',app['name'])
-        self.foreground_name = app["name"]
+        changed = self.previous != app_id
+        if changed:
+            self.stop_foreground()
         with self.db.connect(write=True) as connection:
             known = connection.execute(
                 "SELECT 1 FROM applications WHERE app_id=?", (app_id,)
@@ -73,15 +87,17 @@ class AppTracker:
                 self.error, self.previous = "Đã đạt 100 mã ứng dụng của bản lab.", None
                 return
             connection.execute(
-                """INSERT INTO applications VALUES(?,?,?,?,?) ON CONFLICT(app_id)
+                """INSERT INTO applications(app_id,name,exe_path,protected_reason,last_seen,source_name)
+                VALUES(?,?,?,?,?,?) ON CONFLICT(app_id)
                 DO UPDATE SET name=excluded.name,exe_path=excluded.exe_path,
-                protected_reason=excluded.protected_reason,last_seen=excluded.last_seen""",
+                protected_reason=excluded.protected_reason,last_seen=excluded.last_seen,
+                source_name=CASE WHEN applications.source_name='' THEN excluded.source_name ELSE applications.source_name END""",
                 (
                     app_id,
                     app["name"][:260],
                     "",
                     app["protected_reason"][:200],
-                    time.time(),
+                    time.time(), app["name"][:260] if not app["protected_reason"] else "",
                 ),
             )
             seconds = 0
@@ -97,10 +113,15 @@ class AppTracker:
                     ON CONFLICT(app_id,day) DO UPDATE SET seconds=MIN(86400,application_usage.seconds+excluded.seconds)""",
                     (app_id, self.day, seconds),
                 )
+        if changed:
+            self.agent.add_event('app_start', app['name'])
+        self.foreground_name = app["name"]
+        self.session_seconds += seconds
         self.previous = app_id
 
     def payload(self):
-        start = (date.fromisoformat(today()) - timedelta(days=89)).isoformat()
+        day = self.current_day()
+        start = (date.fromisoformat(day) - timedelta(days=89)).isoformat()
         with self.db.connect() as connection:
             apps = [
                 dict(row)
@@ -111,14 +132,15 @@ class AppTracker:
             usage = [
                 dict(row)
                 for row in connection.execute(
-                    "SELECT app_id,day,seconds FROM application_usage WHERE day>=?",
-                    (start,),
+                    "SELECT app_id,day,seconds FROM application_usage WHERE day BETWEEN ? AND ?",
+                    (start, day),
                 )
             ]
         return {"applications": apps, "app_usage": usage}
 
     def reconcile(self, connection, policy):
-        if policy.get("day") != today():
+        day = self.current_day()
+        if policy.get("day") != day:
             return
         for row in policy.get("app_today", []):
             if connection.execute(
@@ -127,11 +149,14 @@ class AppTracker:
                 connection.execute(
                     """INSERT INTO application_usage VALUES(?,?,?) ON CONFLICT(app_id,day)
                     DO UPDATE SET seconds=MAX(application_usage.seconds,excluded.seconds)""",
-                    (row["app_id"], today(), row["seconds"]),
+                    (row["app_id"], day, row["seconds"]),
                 )
 
     def snapshot(self):
-        start = (date.fromisoformat(today()) - timedelta(days=6)).isoformat()
+        day = self.current_day()
+        at = self.agent.trusted_clock.local_datetime() if self.agent.trusted_clock.anchor else None
+        now = self.agent.trusted_clock.now()
+        start = (date.fromisoformat(day) - timedelta(days=6)).isoformat()
         with self.db.connect() as connection:
             policy = self.agent.effective_policy(connection)
             rules = {r["app_id"]: r for r in policy.get("app_rules", [])}
@@ -143,25 +168,26 @@ class AppTracker:
                 COALESCE((SELECT SUM(w.seconds) FROM application_usage w WHERE w.app_id=a.app_id AND w.day>=?),0) AS week_seconds
                 FROM applications a LEFT JOIN application_usage u ON u.app_id=a.app_id AND u.day=?
                 ORDER BY a.last_seen DESC""",
-                    (start, today()),
+                    (start, day),
                 )
             ]
         totals = {}
         for app in apps:
             category = (rules.get(app['app_id']) or names.get(app['name'].lower()) or {}).get('category', 'other')
             totals[category] = totals.get(category, 0) + app["used_seconds"]
-        suspended, pause = quota_suspended(policy), break_until(policy, time.time())
+        suspended, pause = quota_suspended(policy, day), break_until(policy, now, day)
         limits = policy.get("family_policy", {}).get("group_limits", {})
         for app in apps:
             app.pop("exe_path", None)
+            app.pop("source_name", None)
             app["rule"] = rules.get(app['app_id']) or names.get(app['name'].lower())
-            app["granted"] = app_granted(policy, app["app_id"], time.time())
+            app["granted"] = app_granted(policy, app["app_id"], now, day)
             rule = app["rule"] or {}
             app["restriction"] = None
             if not app["protected_reason"] and not app["granted"] and not pause:
                 app["restriction"] = app_restriction(
                     {**rule, "daily_minutes": None} if suspended else rule,
-                    app["used_seconds"],
+                    app["used_seconds"], at,
                 )
                 category = rule.get("category", "other")
                 if (

@@ -113,6 +113,16 @@ class EnforcementTests(unittest.TestCase):
         self.assertEqual(self.status(command['id']),'requested')
         self.assertTrue(self.control.urgent(command))
         self.assertEqual(self.calls,1)
+        self.agent.activity_state = "locked"
+        self.advance()
+        self.assertEqual(self.status(command['id']), 'locked')
+
+    def test_short_quota_only_warns_at_one_minute(self):
+        state = dict(paired=True, lock_on_limit=True, day=today())
+        with patch.object(self.notice, 'send') as send:
+            for seconds in (180, 179, 61, 60, 59):
+                self.control.quota_warning(dict(state, remaining_seconds=seconds), self.mono)
+        self.assertEqual([c.args[0]['title'] for c in send.call_args_list], ['Còn 1 phút dùng máy'])
 
     def test_visible_full_countdown_then_native_request_then_confirmation(self):
         command = self.command()

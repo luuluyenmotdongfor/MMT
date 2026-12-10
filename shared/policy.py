@@ -19,6 +19,11 @@ def canonical(value):
     ).encode()
 
 
+def erasure_proof(key, device_id, generation):
+    message = canonical(['ogk-erasure-v1', device_id, generation])
+    return hmac.new(base64.urlsafe_b64decode(key), message, hashlib.sha256).hexdigest()
+
+
 def sign_policy(policy, key):
     result = {k: v for k, v in policy.items() if k != "hmac"}
     result["hmac"] = hmac.new(

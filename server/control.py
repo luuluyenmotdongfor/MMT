@@ -123,7 +123,7 @@ def accept_results(connection, device_id, results):
         old, new = row["status"], result.status
         # A late warning cannot resurrect a terminal/cancelled command. A native
         # result may arrive after cancellation/expiry: report what actually happened.
-        if old == "locked" or (
+        if row['action'] != 'lock' or old == "locked" or (
             old in EXECUTED and new not in ("locked", "unconfirmed")
         ):
             continue
@@ -164,9 +164,16 @@ def acknowledge_urgent(connection, device_id, command_id, ok):
     row = connection.execute("SELECT status,action FROM commands WHERE id=? AND device_id=?", (command_id,device_id)).fetchone()
     if not row or row['status'] not in ('queued','requested'):
         return False
-    status = 'requested' if ok else 'failed'
+    if not ok:
+        status, detail = 'failed', 'Tray từ chối hoặc mất kết nối.'
+    elif row['action'] == 'lock':
+        status, detail = 'requested', 'Đã gửi yêu cầu khóa tới Windows.'
+    else:
+        status, detail = 'applied', 'Agent đã đồng bộ chính sách.'
+    if row['status'] == status:
+        return True
     connection.execute("UPDATE commands SET status=?,detail=?,updated=? WHERE id=? AND device_id=?",
-                       (status,'Tray đã nhận lệnh.' if ok else 'Tray từ chối hoặc mất kết nối.',time.time(),command_id,device_id))
+                       (status,detail,time.time(),command_id,device_id))
     audit(connection,device_id,'urgent_'+row['action']+'_'+status,
           old_value={'status':row['status']},new_value={'status':status,'command_id':command_id})
     return True

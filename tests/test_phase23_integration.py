@@ -52,19 +52,35 @@ class UrgentRoundtrip(unittest.TestCase):
                         calls_http.append(route)
                         return original_http(route,*args,**kwargs)
                     agent.http=traced
-                    agent.sync()
+                    from datetime import date, timedelta
+                    from shared.common import today
+                    with agent.db.connect(write=True) as c:
+                        for i in range(90):
+                            day = date.fromisoformat(today()) - timedelta(days=i)
+                            c.execute('INSERT OR REPLACE INTO usage VALUES(?,?)', (day.isoformat(), 1))
+                    self.assertTrue(agent.sync())
+                    with closing(sqlite3.connect(lab.environment['MMT_SERVER_DB'])) as c:
+                        self.assertEqual(c.execute('SELECT COUNT(*) FROM usage WHERE device_id=?', (device_id,)).fetchone()[0], 90)
                     self.assertNotIn('/api/agent/policy',calls_http)
                     parent.call(f'/api/parent/devices/{device_id}/policy','PUT',
                                 {'weekday_minutes':120,'weekend_minutes':180})
                     agent.sync()
                     self.assertEqual(calls_http.count('/api/agent/policy'),1)
+                    family_route = f'/api/parent/devices/{device_id}/family'
+                    profile = parent.call('/api/parent/overview')['devices'][0]['family_policy']
+                    profile = {k:profile[k] for k in ('child_name', 'age_band', 'group_limits') if k in profile}
+                    for age in ('7-11', 'custom'):
+                        parent.call(family_route, 'PUT', {**profile, 'age_band':age})
+                    self.assertTrue(parent.call('/api/parent/overview')['devices'][0]['web_policy']['safe_search'])
+                    agent.sync()
+                    calls_http.clear()
                     # An online device must renew its signed 72h lease even if
                     # parents have not edited a rule since enrollment.
                     with closing(sqlite3.connect(lab.environment['MMT_SERVER_DB'])) as c, c:
                         c.execute('UPDATE policy_revisions SET changed_at=? WHERE device_id=?',
                                   (time.time()-86401,device_id))
                     agent.sync()
-                    self.assertEqual(calls_http.count('/api/agent/policy'),2)
+                    self.assertEqual(calls_http.count('/api/agent/policy'),1)
 
                     async def exercise():
                         wake=asyncio.Event()
@@ -81,16 +97,22 @@ class UrgentRoundtrip(unittest.TestCase):
                                     f'/api/parent/devices/{device_id}/urgent','POST',
                                     {'id':command_id,'action':action})
                                 self.assertEqual(result['status'],'queued')
+                                expected = 'requested' if action == 'lock' else 'applied'
                                 for _ in range(100):
                                     rows=(await asyncio.to_thread(parent.call,'/api/parent/overview'))['commands']
                                     current=next(r for r in rows if r['id']==command_id)
-                                    if current['status'] in ('requested','failed'):break
+                                    if current['status'] in (expected,'failed'):break
                                     await asyncio.sleep(.03)
-                                self.assertEqual(current['status'],'requested')
+                                self.assertEqual(current['status'],expected)
                                 self.assertLess(time.monotonic()-begin,5)
                             self.assertEqual(len(calls),1)
                             self.assertGreaterEqual(agent.snapshot()['bonus_seconds'],900)
                             self.assertGreater(agent.snapshot()['break_until'],time.time())
+                            agent.sync()
+                            with closing(sqlite3.connect(lab.environment['MMT_SERVER_DB'])) as c:
+                                count = c.execute("SELECT COUNT(*) FROM events WHERE device_id=? AND type='override_granted'",
+                                                  (device_id,)).fetchone()[0]
+                                self.assertEqual(count, 2)
                         finally:
                             task.cancel()
                             await asyncio.gather(task,return_exceptions=True)

@@ -11,7 +11,7 @@ document.addEventListener("click",event=>{
  const p=d.web_policy||{};
  $("#web-device-name").textContent=d.name;$("#web-enabled").checked=!!p.enabled;$("#web-default").value=p.default_action||"allow";
  $("#web-allow").value=(p.allow_domains||[]).join("\n");$("#web-block").value=(p.block_domains||[]).join("\n");
- $("#web-safe").checked=!!p.safe_search;$("#web-youtube").checked=!!p.youtube_restricted;
+ $("#web-safe").checked=true;$("#web-youtube").checked=!!p.youtube_restricted;
  $("#web-categories").innerHTML=Object.entries(webCategories).map(([key,label])=>{const rule=(p.categories||[]).find(c=>c.category===key)||{action:"block",domains:[]};return `<fieldset class="schedule-window" data-category="${key}"><legend>${label}</legend><label>Quy tắc<select data-action>${[["block","Chặn"],["schedule","Chỉ trong lịch bên dưới"],["allow","Cho phép"]].map(([v,l])=>`<option value="${v}" ${rule.action===v?"selected":""}>${l}</option>`).join("")}</select></label><label>Tên miền trong danh mục<textarea data-domains rows="3" placeholder="Mỗi dòng một tên miền">${escapeHtml(rule.domains.join("\n"))}</textarea></label></fieldset>`;}).join("");
  fillWindows($("#web-windows"),p.limited_schedule);$("#web-error").textContent="";$("#web-dialog").showModal();
 });

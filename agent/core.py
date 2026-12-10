@@ -17,7 +17,7 @@ from agent.activity import ActivityClock
 from agent.clock_guard import TrustedClock
 from shared.family import RequestDetails, break_until, quota_suspended
 from shared.crypto import local_seal, local_open
-from shared.policy import verify_policy
+from shared.policy import erasure_proof, verify_policy
 from shared.common import digest
 from shared.events import Event
 
@@ -62,6 +62,8 @@ class Agent:
                     connection.execute(
                         f"ALTER TABLE outbox ADD COLUMN {name} {definition}"
                     )
+            if 'retry_after' not in {row[1] for row in connection.execute('PRAGMA table_info(event_outbox)')}:
+                connection.execute('ALTER TABLE event_outbox ADD COLUMN retry_after REAL NOT NULL DEFAULT 0')
             existing = self.get(connection, "measurement_mode")
             has_data = (
                 self.get(connection, "identity")
@@ -97,7 +99,7 @@ class Agent:
                     identity["policy_key"],
                     identity["device_id"],
                     meta.get("version", 0),
-                    now=min(time.time(), policy["expires_at"] - 1),
+                    now=policy["expires_at"] - 1,
                     minimum_expiry=meta.get("expires_at", 0),
                 )
         self.mode, self.idle_threshold = mode, idle_seconds
@@ -120,8 +122,10 @@ class Agent:
         self.sync_lock = threading.RLock()
         self.active = False
         self.last_tick = time.monotonic()
-        with self.db.connect() as connection:
+        with self.db.connect(write=True) as connection:
             self.trusted_clock = TrustedClock(self.get(connection, 'clock_anchor', {}))
+            if self.trusted_clock.restore():
+                self.put(connection, 'clock_anchor', self.trusted_clock.anchor)
         self.clock_alerted = False
         self.tick_day = self.trusted_clock.day() if self.trusted_clock.anchor else today()
         self.fraction = 0.0
@@ -145,7 +149,7 @@ class Agent:
             # A confirmed revoked/invalid refresh credential ends local control.
             # Retained history is not deletion; full erasure is a separate flow.
             return {"daily_seconds": 86400, "lock_on_limit": False}
-        if (self.trusted_clock.anchor and time.monotonic() < self.trusted_clock.anchor['mono']) or policy.get("expires_at", float("inf")) <= self.trusted_clock.now():
+        if policy.get("expires_at", float("inf")) <= self.trusted_clock.now():
             return {
                 **policy,
                 "offline_expired": True,
@@ -397,8 +401,8 @@ class Agent:
                 "week": week,
                 "family_policy": policy.get("family_policy", {}),
                 "transparency": self.get(connection, "transparency", {}),
-                "break_until": break_until(policy, time.time()),
-                "quota_suspended": quota_suspended(policy),
+                "break_until": break_until(policy, self.trusted_clock.now(), trusted_day),
+                "quota_suspended": quota_suspended(policy, trusted_day),
                 "measurement_mode": self.mode,
                 "activity_state": self.activity_state
                 if self.mode == "windows"
@@ -586,18 +590,21 @@ class Agent:
         if self.gate and not self.gate.ready():
             return
         with self.db.connect(write=True) as c:
-            identity, policy = self.get(c,'identity',{}), self.get(c,'policy',{})
-            if not identity.get('device_id') or not policy.get('policy_id'):
-                return
-            event = Event(ts=datetime.fromtimestamp(self.trusted_clock.now(),timezone.utc),
-                          device_id=identity['device_id'],child_id=policy['child_id'],
-                          type=kind,subject=subject,duration_sec=duration_sec,
-                          policy_id=policy['policy_id'])
-            key=str(uuid4())
-            c.execute('INSERT INTO event_outbox VALUES(?,?,?)',
-                      (key,local_seal(event.model_dump_json(),'event:'+key),time.time()))
+            self.store_event(c, kind, subject, duration_sec)
 
-    def erase_local(self):
+    def store_event(self, c, kind, subject=None, duration_sec=0):
+        identity, policy = self.get(c,'identity',{}), self.get(c,'policy',{})
+        if not identity.get('device_id') or not policy.get('policy_id'):
+            return
+        event = Event(ts=datetime.fromtimestamp(self.trusted_clock.now(),timezone.utc),
+                      device_id=identity['device_id'],child_id=policy['child_id'],
+                      type=kind,subject=subject,duration_sec=duration_sec,
+                      policy_id=policy['policy_id'])
+        key=str(uuid4())
+        c.execute('INSERT INTO event_outbox(idempotency_key,payload,created) VALUES(?,?,?)',
+                  (key,local_seal(event.model_dump_json(),'event:'+key),time.time()))
+
+    def erase_local(self, generation=None):
         """Wipe pending uploads and measurements before confirming remote erasure."""
         with self.lock, self.db.connect(write=True) as c:
             identity=self.get(c,'identity',{})
@@ -606,6 +613,9 @@ class Agent:
                 if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
                     c.execute(f'DELETE FROM {table}')
             c.execute('DELETE FROM settings')
+            if generation is not None:
+                identity['erasure_generation'] = generation
+                identity['needs_reenroll'] = True
             identity['name']='Máy của con'
             self.put(c,'identity',identity)
             self.put(c,'measurement_mode',self.mode)
@@ -617,11 +627,36 @@ class Agent:
                 self.enforcer.notice.send({})
             if self.apps:
                 self.apps.previous=None
+                self.apps.foreground_name=''
+                self.apps.session_seconds=0
                 self.apps.fractions.clear()
         import sqlite3
         with closing(sqlite3.connect(self.db.path)) as c, c:
             c.execute('PRAGMA wal_checkpoint(TRUNCATE)')
             c.execute('VACUUM')
+
+    def poll_erasure_receipt(self, identity):
+        if not identity.get('policy_key'):
+            return False
+        device_id = identity['device_id']
+
+        def receipt(generation):
+            return self.http('/api/agent/erasure/receipt', {
+                'device_id': device_id, 'generation': generation,
+                'proof': erasure_proof(identity['policy_key'], device_id, generation)})
+
+        status = receipt(0)
+        generation = status['generation']
+        if not generation or (status['acknowledged'] and identity.get('erasure_generation') != generation):
+            return False
+        if identity.get('erasure_generation') != generation:
+            self.erase_local(generation)
+        if not status['acknowledged']:
+            receipt(generation)
+        with self.db.connect(write=True) as c:
+            c.execute("DELETE FROM settings WHERE key='identity'")
+        self.fail_stop()
+        return True
 
     def check_erasure(self, identity):
         try:
@@ -631,7 +666,7 @@ class Agent:
                 return False
             raise
         if status.get('generation'):
-            self.erase_local()
+            self.erase_local(status['generation'])
             self.http('/api/agent/erasure/ack',{'generation':status['generation']},identity['access_token'])
             with self.db.connect(write=True) as c:
                 c.execute("DELETE FROM settings WHERE key='identity'")
@@ -650,21 +685,64 @@ class Agent:
                 self.put(c,'uninstall_authorized_until',time.time()+600)
             self.fail_stop()
 
-    def sync(self):
-        if self.gate and not self.gate.ready():
-            self.fail_stop()
-            return
+    def upload_events(self, token):
+        with self.db.connect() as c:
+            rows = c.execute('''SELECT * FROM event_outbox WHERE retry_after<=?
+                ORDER BY created LIMIT 200''', (time.time(),)).fetchall()
+        batches = [rows] if rows else []
+        error_message = ''
+        # Bound requests per heartbeat even if several stored items need isolation.
+        for _ in range(16):
+            if not batches:
+                break
+            batch = batches.pop()
+            try:
+                items = [{'idempotency_key': row['idempotency_key'],
+                          'event': json.loads(local_open(row['payload'], 'event:'+row['idempotency_key']))}
+                         for row in batch]
+                receipt = self.http('/api/agent/events/batch', {'items': items}, token)
+            except (AgentError, ValueError, KeyError, OSError) as error:
+                if isinstance(error, AgentError) and error.status not in (403, 409, 422):
+                    raise
+                if len(batch) > 1:
+                    mid = len(batch) // 2
+                    batches.extend((batch[mid:], batch[:mid]))
+                else:
+                    # Keep the encrypted record for retry, and let later events proceed.
+                    with self.db.connect(write=True) as c:
+                        c.execute('UPDATE event_outbox SET retry_after=? WHERE idempotency_key=?',
+                                  (time.time()+3600, batch[0]['idempotency_key']))
+                    error_message = 'Một sự kiện chưa đồng bộ được. Agent sẽ thử lại.'
+            else:
+                with self.db.connect(write=True) as c:
+                    c.executemany('DELETE FROM event_outbox WHERE idempotency_key=?',
+                                  [(key,) for key in receipt['accepted'] + receipt['duplicates']])
+        return error_message
+
+    def sync(self, *, upload_events=True):
         with self.sync_lock:
             with self.db.connect() as c:
-                if not self.get(c,'identity',{}).get('device_id'):
-                    return
+                identity = self.get(c, 'identity', {})
+            hidden = self.gate and not self.gate.ready()
+            if hidden:
+                self.fail_stop()
+            if not identity.get('device_id'):
+                return
             try:
+                if hidden or identity.get('needs_reenroll'):
+                    self.poll_erasure_receipt(identity)
+                    return
                 credential=self.access_identity()
                 if self.check_erasure(credential):  # Before any upload; requires fresh consent to pair again.
                     self.error='Dữ liệu đã xóa; cần phụ huynh ghép đôi và đồng ý lại.'
                     return
             except AgentError as error:
-                self.error=str(error)
+                self.error = str(error)
+                if error.status == 401:
+                    try:
+                        self.poll_erasure_receipt(identity)
+                    except AgentError as receipt_error:
+                        self.error = str(receipt_error)
                 return
             with self.db.connect(write=True) as connection:
                 identity = self.get(connection, "identity", {})
@@ -679,7 +757,7 @@ class Agent:
                 usage = [
                     dict(row)
                     for row in connection.execute(
-                        "SELECT day,seconds FROM usage WHERE day>=?", (start,)
+                        "SELECT day,seconds FROM usage WHERE day BETWEEN ? AND ?", (start, day)
                     )
                 ]
                 queued = [
@@ -691,15 +769,6 @@ class Agent:
             try:
                 identity = self.access_identity()
                 queue_error = ""
-                with self.db.connect() as c:
-                    events=[dict(r) for r in c.execute('SELECT * FROM event_outbox ORDER BY created LIMIT 200')]
-                if events:
-                    batch={'items':[{'idempotency_key':r['idempotency_key'],
-                       'event':json.loads(local_open(r['payload'],'event:'+r['idempotency_key']))} for r in events]}
-                    receipt=self.http('/api/agent/events/batch',batch,identity['access_token'])
-                    with self.db.connect(write=True) as c:
-                        for key in receipt['accepted']+receipt['duplicates']:
-                            c.execute('DELETE FROM event_outbox WHERE idempotency_key=?',(key,))
                 for row in queued:
                     payload = {
                         key: row[key]
@@ -727,7 +796,8 @@ class Agent:
                         if state["idle_seconds"] is not None
                         else None,
                         "control_ready": state["control"]["ready"],
-                        "control_status": state["control"]["status"],
+                        "control_status": (("Đồng hồ máy lệch giờ đã xác thực. " if state['clock_warning'] else "")
+                                           + state["control"]["status"])[:180],
                         "command_results": self.enforcer.results()
                         if self.enforcer
                         else [],
@@ -748,13 +818,25 @@ class Agent:
                     anchor = self.trusted_clock.update(result['server_time'])
                     with self.db.connect(write=True) as c:
                         self.put(c, 'clock_anchor', anchor)
-                granted=[]
+                approved = 0
+                policy_grant = False
                 with self.lock, self.db.connect(write=True) as connection:
                     if 'child_report' in result:
                         self.put(connection,'report_cache',result['child_report'])
                     if 'child_audit' in result:
                         self.put(connection,'audit_cache',result['child_audit'])
                     if policy is not None:
+                        previous = self.get(connection, 'policy', {})
+                        old_exceptions = previous.get('exceptions', {})
+                        new_exceptions = policy.get('exceptions', {})
+                        if previous.get('policy_id') and previous.get('policy_id') != policy.get('policy_id'):
+                            old_bonus = previous.get('bonus_seconds', 0) if previous.get('day') == policy['day'] else 0
+                            policy_grant = (
+                                policy.get('bonus_seconds', 0) > old_bonus
+                                or new_exceptions.get('break_until', 0) > old_exceptions.get('break_until', 0)
+                                or (new_exceptions.get('suspend_day') == policy['day']
+                                    and old_exceptions.get('suspend_day') != policy['day'])
+                            )
                         self.accept_policy(connection, policy, identity)
                         if self.apps:
                             self.apps.reconcile(connection, policy)
@@ -767,13 +849,14 @@ class Agent:
                     for row in result["requests"]:
                         old = connection.execute('SELECT status FROM outbox WHERE id=?',(row['id'],)).fetchone()
                         if old and row['status'] == 'approved' and old['status'] != 'approved':
-                            granted.append(row['id'])
+                            approved += 1
                         connection.execute(
                             "UPDATE outbox SET status=?,feedback=? WHERE id=?",
                             (row["status"], row.get('feedback',''), row["id"]),
                         )
-                for _ in granted:
-                    self.add_event('override_granted')
+                    if not self.gate or self.gate.ready():
+                        for _ in range(approved or int(policy_grant)):
+                            self.store_event(connection, 'override_granted')
                 self.last_sync, self.error = time.time(), queue_error
                 with self.lock:
                     if self.enforcer:
@@ -783,6 +866,9 @@ class Agent:
                         and self.snapshot()["remaining_seconds"] == 0
                     ):
                         self.active = False
+                if upload_events:
+                    self.error = self.upload_events(identity['access_token']) or queue_error
+                return True
             except (AgentError, ValueError, KeyError) as error:
                 self.error = str(error)
                 if isinstance(error, AgentError) and error.status == 401:

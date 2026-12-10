@@ -59,8 +59,7 @@ async def watch(agent, wake):
                             ok = await asyncio.to_thread(agent.enforcer.urgent, message)
                         elif action in ('unlock','add_time') and (not agent.gate or agent.gate.ready()):
                             try:
-                                await asyncio.wait_for(asyncio.to_thread(agent.sync), timeout=4)
-                                ok = not bool(agent.error)
+                                ok = bool(await asyncio.wait_for(asyncio.to_thread(agent.sync, upload_events=False), timeout=4))
                             except (TimeoutError, OSError):
                                 pass
                         await websocket.send(json.dumps({'type':'ack','id':message.get('id'),'ok':ok}))

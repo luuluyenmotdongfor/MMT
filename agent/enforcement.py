@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS local_commands (
 """
 TERMINAL = ("cancelled", "expired", "locked", "closed", "unconfirmed", "failed")
 WARNING_SECONDS = 30
-SCHEDULE_SECONDS = 3
+SCHEDULE_SECONDS = 2
 QUOTA_GRACE_SECONDS = 60
 RELIEF_SECONDS = 600
 
@@ -30,7 +30,6 @@ class Enforcer:
         self.db.initialize(SCHEMA)
         self.pending = None
         self.last_step = None
-        self.warned = set()
         self.last_remaining = None
         self.warning_until = 0
         with self.db.connect(write=True) as connection:
@@ -133,18 +132,32 @@ class Enforcer:
         try:
             from uuid import UUID
             UUID(command_id)
-            with self.agent.lock, self.db.connect(write=True) as c:
-                if c.execute('SELECT 1 FROM local_commands WHERE id=?',(command_id,)).fetchone():
-                    return True
-                c.execute('INSERT INTO local_commands(id,kind,status,expires,detail,updated) VALUES(?,?,?,?,?,?)',
-                          (command_id,'remote','requested',time.time()+10,'Lệnh khẩn từ phụ huynh.',time.time()))
-            self.notice.send({'id':command_id,'title':'Phụ huynh khóa máy ngay',
-                              'description':'Bố mẹ đặt luật này. Em hãy đăng nhập lại khi được cho phép.',
-                              'actor':'Phụ huynh'})
-            self.lock_action()
-            return True
-        except (OSError,TypeError,ValueError):
-            self.set_status(command_id,'failed','Không thể khóa: Tray hoặc Windows chưa sẵn sàng.')
+            with self.agent.lock:
+                with self.db.connect(write=True) as c:
+                    row = c.execute('SELECT status FROM local_commands WHERE id=?', (command_id,)).fetchone()
+                    if row and row['status'] not in ('queued', 'warning'):
+                        return row['status'] in ('requested', 'locked')
+                    if self.pending and self.pending.get('attempted'):
+                        return False
+                    c.execute('''INSERT INTO local_commands(id,kind,status,expires,detail,updated)
+                        VALUES(?, 'remote', 'requested', ?, ?, ?)
+                        ON CONFLICT(id) DO UPDATE SET status='requested', reported=0,
+                        detail=excluded.detail, updated=excluded.updated''',
+                        (command_id, time.time()+10, 'Lệnh khẩn từ phụ huynh.', time.time()))
+                if self.pending and self.pending['id'] != command_id:
+                    self.finish('cancelled', 'Lệnh khóa ngay thay thế cảnh báo đang chờ.')
+                self.pending = {'id': command_id, 'kind': 'remote', 'attempted': True,
+                                'attempted_at': time.monotonic(), 'deadline': None}
+                try:
+                    self.notice.send({'id':command_id,'title':'Phụ huynh khóa máy ngay',
+                                      'description':'Bố mẹ đặt luật này. Em hãy đăng nhập lại khi được cho phép.',
+                                      'actor':'Phụ huynh'})
+                    self.lock_action()
+                except OSError as error:
+                    self.finish('failed', str(error), cooldown=True)
+                    return False
+                return True
+        except (TypeError, ValueError, AttributeError):
             return False
 
     def finish(self, status, detail, cooldown=False):
@@ -175,12 +188,14 @@ class Enforcer:
             elif event.get('event') == 'web_report':
                 from shared.events import domain_subject
                 try:
-                    domain = domain_subject(event['subject'])
+                    domain = ('nội bộ' if event['subject'] == 'trang nội bộ' else domain_subject(event['subject']))
                     self.agent.add_request(1, f'Em nghĩ trang {domain} bị chặn nhầm.', kind='web')
                 except (ValueError, KeyError):
                     pass
         state = self.agent.snapshot()
-        self.quota_warning(state, mono)
+        bridge = getattr(self.agent, 'bridge', None)
+        if bridge:
+            bridge.set_remaining(state['remaining_seconds'] if state['paired'] else None)
         if self.pending and self.pending.get("attempted"):
             if self.pending["kind"] == "app":
                 try:
@@ -206,13 +221,13 @@ class Enforcer:
             if p["kind"] == "remote" and not state["online"]:
                 self.finish("cancelled", "Mất server khi đang chờ; hủy lệnh từ xa.")
                 return
-            if p["kind"] != "remote" and state.get("break_until"):
+            if state.get("break_until"):
                 self.finish("cancelled", "Phụ huynh tạm dừng tính giờ và thực thi tự động.")
                 return
             if p["kind"] == "quota" and (state["remaining_seconds"] > 0 or not state["lock_on_limit"] or p["day"] != state["day"] or state.get("quota_suspended")):
                 self.finish("cancelled", "Hạn mức đã thay đổi hoặc bắt đầu ngày mới.")
                 return
-            if p["kind"] == "schedule" and allowed_now(state["schedule_policy"]):
+            if p["kind"] == "schedule" and allowed_now(state["schedule_policy"], self.agent.trusted_clock.local_datetime() if self.agent.trusted_clock.anchor else None):
                 self.finish("cancelled", "Đã vào khung giờ được phép hoặc lịch đã tắt.")
                 return
             if p["kind"] == "app":
@@ -262,6 +277,7 @@ class Enforcer:
                 return
             self.show_pending()
             return
+        self.quota_warning(state, mono)
         if mono >= self.warning_until:
             self.notice.send({})
         with self.db.connect() as connection:
@@ -291,7 +307,7 @@ class Enforcer:
             return None
         if state["lock_on_limit"] and not state["remaining_seconds"] and not state.get("quota_suspended"):
             return {"kind": "quota"}
-        if not allowed_now(state["schedule_policy"]):
+        if not allowed_now(state["schedule_policy"], self.agent.trusted_clock.local_datetime() if self.agent.trusted_clock.anchor else None):
             return {"kind": "schedule"}
         return self.agent.apps.next_violation() if self.agent.apps else None
 
@@ -299,15 +315,14 @@ class Enforcer:
         if not state.get('paired') or not state.get('lock_on_limit') or state.get('quota_suspended'):
             return
         remaining = state['remaining_seconds']
-        if self.last_remaining is not None and remaining > self.last_remaining:
-            self.warned.clear()
+        previous = self.last_remaining
         self.last_remaining = remaining
-        for threshold in (600, 300, 60):
-            if 0 < remaining <= threshold and threshold not in self.warned:
-                self.warned.add(threshold)
+        for threshold in (60, 300, 600):
+            crossed = previous is not None and previous > threshold >= remaining
+            if remaining > 0 and (crossed or (previous is None and remaining == threshold)):
                 self.warning_until = mono + 5
                 self.notice.send({'id': f'quota-warning-{state["day"]}-{threshold}',
-                    'title': f'Còn {threshold//60} phút dùng máy',
+                    'title': f'Còn {math.ceil(remaining/60)} phút dùng máy',
                     'description': 'Bố mẹ đặt thời gian dùng máy. Em hãy lưu bài; có thể xin thêm giờ.',
                     'actor': 'Phụ huynh'})
                 self.agent.add_event('quota_warning')

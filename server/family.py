@@ -25,6 +25,14 @@ def windows_device(connection, device_id, owner_id):
 def set_family(connection, device_id, body, owner_id):
     row = windows_device(connection, device_id, owner_id)
     old = json.loads(read_text(row["family_policy"], f"devices:{device_id}:family"))
+    if body.age_band == 'custom':
+        from shared.web import default_web_policy
+        child = connection.execute('SELECT age_band FROM children WHERE id=? AND owner_id=?',
+                                   (row['child_id'], owner_id)).fetchone()
+        previous_default = default_web_policy(child['age_band'])
+        if previous_default:
+            connection.execute("UPDATE devices SET web_policy=? WHERE child_id=? AND owner_id=? AND web_policy='{}'",
+                               (json.dumps(previous_default), row['child_id'], owner_id))
     connection.execute(
         "UPDATE devices SET family_policy=? WHERE id=? AND owner_id=?",
         (
@@ -87,8 +95,10 @@ def apply_preset(connection, device_id, age_band, owner_id):
         connection,
         device_id,
         "age_preset",
-        old_value={"policy": old, "daily_seconds": row["daily_seconds"]},
-        new_value={"policy": policy, "daily_seconds": preset["daily_minutes"] * 60},
+        old_value={"policy": old, "daily_seconds": row["daily_seconds"],
+                   "weekday_seconds": row["weekday_seconds"], "weekend_seconds": row["weekend_seconds"]},
+        new_value={"policy": policy, "daily_seconds": preset["daily_minutes"] * 60,
+                   "weekday_seconds": preset["daily_minutes"] * 60, "weekend_seconds": preset["daily_minutes"] * 60},
     )
     return policy
 

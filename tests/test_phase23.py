@@ -73,6 +73,18 @@ class Phase23Rules(unittest.TestCase):
                 self.assertEqual(policy['weekday_seconds'], 86400)
                 self.assertEqual(policy['weekend_seconds'], 86400)
 
+    def test_reboot_reanchors_remaining_lease_using_offline_elapsed_time(self):
+        server = 1_800_000_000
+        saved = {'server':server, 'mono':500, 'wall':server, 'boot':'old'}
+        for elapsed in (1800, 73*3600):
+            with self.subTest(elapsed=elapsed), patch('agent.clock_guard.boot_id', return_value='new'), \
+                 patch('agent.clock_guard.time.monotonic', return_value=600), \
+                 patch('agent.clock_guard.time.time', return_value=server+elapsed):
+                clock = TrustedClock(saved)
+                self.assertTrue(clock.restore())
+                self.assertEqual(clock.now(), server+elapsed)
+                self.assertFalse(clock.restore())
+
     def test_dns_worker_fails_open_immediately_without_visible_tray(self):
         with tempfile.TemporaryDirectory() as folder:
             agent = Agent(Path(folder) / 'agent.db', 'http://127.0.0.1:8000')
