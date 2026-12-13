@@ -103,16 +103,25 @@ def desktop_main():
         ttk.Label(frame, textvariable=seconds, font=("Segoe UI", 26, "bold")).pack(pady=16)
         ttk.Label(frame, textvariable=description, wraplength=520).pack(anchor="w")
         incoming = queue.Queue()
-        state = {"id": "", "last": time.monotonic()}
+        state = {"id": "", "last": time.monotonic(), "has_countdown": False, "dismissed_info": ""}
         def pause():
             emit({"event": "pause", "id": state["id"]})
             state["id"] = ""
+            state["has_countdown"] = False
+            state["dismissed_info"] = ""
+            root.withdraw()
+        def close_window():
+            if state["has_countdown"]:
+                root.lift()
+                return
+            state["dismissed_info"] = state["id"]
             root.withdraw()
         buttons = ttk.Frame(frame)
         buttons.pack(pady=22, fill="x")
-        ttk.Button(buttons, text="Hoãn 10 phút (bản lab)", command=pause).pack(side="left")
+        defer_button = ttk.Button(buttons, text="Hoãn 10 phút (bản lab)", command=pause)
+        defer_button.pack(side="left")
         ttk.Button(buttons, text="Xin thêm giờ", command=lambda: webbrowser.open("http://127.0.0.1:8765")).pack(side="right")
-        root.protocol("WM_DELETE_WINDOW", pause)
+        root.protocol("WM_DELETE_WINDOW", close_window)
         def reader():
             for line in sys.stdin:
                 try:
@@ -130,16 +139,22 @@ def desktop_main():
                 state["last"] = time.monotonic()
                 notice_id = payload.get("id", "")
                 if notice_id:
+                    if state["id"] != notice_id:
+                        state["dismissed_info"] = ""
+                    state["has_countdown"] = "seconds" in payload
+                    defer_button.config(state="normal" if state["has_countdown"] else "disabled")
                     title.set(payload["title"])
                     seconds.set(f"{payload.get('action', 'Khóa')} sau {payload['seconds']} giây"
                                 if 'seconds' in payload else '')
                     description.set(payload.get("description", "Hãy lưu công việc đang làm. Windows sẽ khóa màn hình; các ứng dụng vẫn mở. Đăng nhập Windows để quay lại."))
-                    if state["id"] != notice_id:
+                    if (state["has_countdown"] or notice_id != state["dismissed_info"]) and (state["id"] != notice_id or root.state() != "normal"):
                         root.deiconify()
                         root.lift()
                     state["id"] = notice_id
                 else:
                     state["id"] = ""
+                    state["has_countdown"] = False
+                    state["dismissed_info"] = ""
                     root.withdraw()
             if time.monotonic()-state["last"] > 6:
                 root.destroy()  # Agent died/stalled; never leave a stale countdown.

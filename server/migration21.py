@@ -64,6 +64,9 @@ CREATE TABLE IF NOT EXISTS erase_jobs (
  device_id TEXT PRIMARY KEY REFERENCES devices(id), generation INTEGER NOT NULL,
  created REAL NOT NULL, ack_at REAL
 );
+CREATE TABLE IF NOT EXISTS erased_children (
+ child_id TEXT PRIMARY KEY REFERENCES children(id), erased_at REAL NOT NULL
+);
 """
 
 

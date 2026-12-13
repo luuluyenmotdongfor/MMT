@@ -22,7 +22,7 @@ function surface(name){
   if(page==='web'){assert(html.includes('data-web-device="123"'));assert(html.includes('DNS'));}
   if(page==='family'){assert(html.includes('data-family="123"'));assert(html.includes('data-preset="9-11"'));}
   if(page==='apps'){assert(html.includes('data-app-rule="'+app.app_id+'"'));assert(html.includes('Protected fixture'));assert(html.includes('SHA-256'));assert(!html.includes('&lt;script&gt;bad'),'NT2: executable path must not be rendered');}
-  if(page==='reports'){assert(html.includes('67%'));assert(html.includes('33%'));assert(html.includes('Ứng dụng trong 7 ngày'));}
+  if(page==='reports'){assert(html.includes('67%'));assert(html.includes('33%'));assert(html.includes('Ứng dụng trong 7 ngày'));assert(html.includes('report-toolbar'));}
  }
  const family=vm.runInContext('renderFamily({devices:[],children:[{id:"unpaired",name:"Con <nhỏ>"}]})',context);
  assert(family.includes('data-erase="unpaired"'));assert(family.includes('Con &lt;nhỏ&gt;'));
@@ -38,19 +38,64 @@ function surface(name){
  context.container={querySelectorAll:()=>[row([],'06:00','21:00')]};assert.throws(()=>vm.runInContext('readSchedule(container,true)',context));
  context.container={querySelectorAll:()=>[]};assert.throws(()=>vm.runInContext('readSchedule(container,true)',context));
  await vm.runInContext(`sessionInfo={role:"child-view"}; api=async route=>{
-   if(route==="/api/child/audit")return {items:[]};
-   return {today_seconds:route.endsWith("demo")?60:120, week:[], top_apps:[], top_domains:[], blocked_count:0};
+   if(route==="/api/child/audit")return {items:[{id:7,action:"lock_on_limit",actor_name:"parent",role:"parent",at:1,old_value:{lock_on_limit:false},new_value:{lock_on_limit:true}}]};
+   return {today_seconds:route.endsWith("demo")?60:120, week:[{day:"2026-11-03",seconds:120}], weeks:[{start:"2026-10-28",end:"2026-11-03",seconds:120}], top_apps:[], top_domains:[], blocked_count:0};
  };showChildReport("windows")`,context);
  assert(nodes['#view'].innerHTML.includes('Em đã dùng 2 phút'));
+ assert(nodes['#view'].innerHTML.includes('<svg '));
+ assert(nodes['#view'].innerHTML.includes('Thời gian em dùng máy theo tuần'));
+ assert(nodes['#view'].innerHTML.includes('Bật/tắt khóa tự động khi hết giờ'));
+ assert(!nodes['#view'].innerHTML.includes('{"lock_on_limit"'));
  await vm.runInContext('showChildReport("demo")',context);
  assert(nodes['#view'].innerHTML.includes('Em đã dùng 1 phút'));
- const child=surface('child');child.context.fixture={paired:true,csrf:'fixture',measurement_mode:'windows',online:true,name:'Fixture',day:'2026-11-03',remaining_seconds:10,limit_seconds:60,used_seconds:50,bonus_seconds:0,activity_state:'active',active:true,idle_seconds:0,idle_threshold:60,requests:[],activity_events:[],lock_on_limit:true,control:{status:'Đang nhắc',countdown:15,reason:'app'},control_history:[{kind:'app',status:'closed',detail:'<b>escape</b>',updated:1}],schedule_policy:{enabled:false},applications:{items:[{...app,restriction:'<b>rule</b>'}],error:'',foreground:'fixture.exe'}};
+ vm.runInContext(`document.activeElement={matches:s=>s.includes('data-report-child')}`,context);
+ assert(vm.runInContext('isEditingView()',context));
+ vm.runInContext(`document.activeElement=null`,context);
+ const child=surface('child');child.context.fixture={paired:true,csrf:'fixture',measurement_mode:'windows',online:true,name:'Fixture',day:'2026-11-03',remaining_seconds:10,limit_seconds:60,used_seconds:50,bonus_seconds:0,activity_state:'active',active:true,idle_seconds:0,idle_threshold:60,requests:[],activity_events:[],lock_on_limit:true,control:{status:'Đang nhắc',countdown:15,reason:'app'},control_history:[{kind:'app',status:'closed',detail:'<b>escape</b>',updated:1}],schedule_policy:{enabled:false},applications:{items:[{...app,restriction:'<b>rule</b>'}],error:'',foreground:'fixture.exe'},audit:[{id:9,action:'clock_tampered',role:'device',at:1,old_value:{drift_seconds:0},new_value:{drift_seconds:-10800}}]};
  await vm.runInContext('loading=false;api=async()=>fixture;refreshChild()',child.context);
+ assert(child.nodes['#child-summary'].innerHTML.includes('<svg '));
+ assert(child.nodes['#child-audit'].innerHTML.includes('Cảnh báo đồng hồ máy bị lệch giờ'));
+ assert(!child.nodes['#child-audit'].innerHTML.includes('{"drift_seconds"'));
+ const firstAudit=child.nodes['#child-audit'].innerHTML;
+ child.nodes['#child-audit'].innerHTML='PRESERVED';
+ await vm.runInContext('refreshChild()',child.context);
+ assert.equal(child.nodes['#child-audit'].innerHTML,'PRESERVED');
+ assert(firstAudit.includes('data-audit-key="9"'));
  assert(child.nodes['#timer-toggle'].hidden);assert(!child.nodes['#control-card'].hidden);assert(!child.nodes['#child-apps-card'].hidden);
  assert(child.nodes['#control-countdown'].textContent.includes('15 giây trước khi đóng ứng dụng'));
  assert(child.nodes['#control-history'].innerHTML.includes('&lt;b&gt;escape'));
  assert(child.nodes['#child-app-list'].innerHTML.includes('&lt;b&gt;rule'));
  assert(!child.nodes['#child-app-list'].innerHTML.includes('<img src=x'));
  assert.equal(child.nodes['#sync-error'].textContent,'');
+ // Regression checks for latest UI & UX fixes:
+ assert(vm.runInContext('activityText.dns_config_changed',context).includes('DNS'));
+ assert(vm.runInContext('activityText.clock_anomaly',context).includes('đồng hồ'));
+ const webOld=JSON.stringify({enabled:true,block_domains:['facebook.com','youtube.com'],allow_domains:[],categories:[{category:'games',action:'block',domains:[]}],safe_search:true,youtube_restricted:true,actor:'Ph\\u1ee5 huynh'});
+ const webNew=JSON.stringify({enabled:true,block_domains:['youtube.com'],allow_domains:[],categories:[{category:'games',action:'block',domains:[]}],safe_search:true,youtube_restricted:true,actor:'Ph\\u1ee5 huynh'});
+ const parsedAudit=vm.runInContext(`childAudit([
+   {id:10,action:'token_refreshed',role:'device',at:1,old_value:null,new_value:{family_id:'abc'}},
+   {id:11,action:'web_policy',actor_name:'MinhQuaan',role:'parent',at:1,old_value:{web_policy:${JSON.stringify(webOld)}},new_value:{web_policy:${JSON.stringify(webNew)}}}
+ ])`,context);
+ assert(!parsedAudit.includes('Gia hạn kết nối thiết bị'));
+ assert(parsedAudit.includes('bỏ chặn trang facebook.com'));
+ assert(!parsedAudit.includes('{"enabled"'));
+ assert(!parsedAudit.includes('\\u1ee5'));
+ child.context.fixture.applications.items=[
+   {app_id:'c'.repeat(64),name:'today.exe',used_seconds:120,week_seconds:120,protected_reason:'',rule:null},
+   {app_id:'d'.repeat(64),name:'oldapp.exe',used_seconds:0,week_seconds:300,protected_reason:'',rule:null},
+ ];
+ await vm.runInContext('refreshChild()',child.context);
+ assert(child.nodes['#child-app-list'].innerHTML.includes('today.exe'));
+ assert(child.nodes['#child-app-list'].innerHTML.includes('<details class="past-apps">'));
+ assert(child.nodes['#child-app-list'].innerHTML.includes('oldapp.exe'));
+ const autoCats=vm.runInContext(`renderAppReport([
+   {name:'msedge.exe',device_name:'PC',week_seconds:60,rule:null},
+   {name:'code.exe',device_name:'PC',week_seconds:60,rule:null},
+   {name:'riot client.exe',device_name:'PC',week_seconds:60,rule:null}
+ ])`,context);
+ assert(autoCats.includes('Trình duyệt'));assert(autoCats.includes('Học tập'));assert(autoCats.includes('Game'));
+ const pagedAudit=vm.runInContext(`childAudit(Array.from({length:7},(_,i)=>({id:100+i,action:'daily_quota',role:'parent',at:1,old_value:null,new_value:{daily_seconds:3600}})))`,context);
+ assert(pagedAudit.includes('data-audit-key="__more__"'));
+ assert(pagedAudit.includes('Xem thêm 2 mục cũ hơn'));
  console.log('PASS all parent/child pages render, script order, HTML IDs, escaping, app-report groups and schedule editor with DOM stubs (not browser/layout tests).');
 })().catch(e=>{console.error(e);process.exit(1)});

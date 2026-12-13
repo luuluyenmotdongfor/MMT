@@ -199,6 +199,14 @@ class HashAndNativeGuardTests(unittest.TestCase):
                 with self.assertRaises(OSError):provider.close(target)
             self.assertEqual(proc.terminated,0)
 
+    def test_original_name_handles_missing_translation_table(self):
+        provider=WindowsApplications.__new__(WindowsApplications)
+        provider.original_names={}
+        fake_win32=type("FakeWin32",(),{"GetFileVersionInfo":staticmethod(lambda *args: None)})
+        fake_pywin=type("FakePyWin",(),{"error":OSError})
+        with patch.dict(sys.modules,{"win32api":fake_win32,"pywintypes":fake_pywin}):
+            self.assertIsNone(provider.original_name(r"C:\Tools\notranslation.exe","c"*64))
+
     @unittest.skipIf(sys.platform=="win32","Unsupported-platform check")
     def test_linux_cannot_execute_windows_process_close(self):
         provider=WindowsApplications()

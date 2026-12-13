@@ -76,7 +76,11 @@ def inventory(connection, owner_id):
             FROM applications a JOIN devices d ON d.id=a.device_id
             LEFT JOIN application_rules r ON r.device_id=a.device_id AND r.app_id=a.app_id
             LEFT JOIN application_usage u ON u.device_id=a.device_id AND u.app_id=a.app_id AND u.day=?
-            WHERE d.owner_id=? ORDER BY a.last_seen DESC""",
+            WHERE d.owner_id=?
+              AND d.revoked_at IS NULL
+              AND d.id NOT IN (SELECT device_id FROM erase_jobs)
+              AND d.child_id NOT IN (SELECT child_id FROM erased_children)
+            ORDER BY a.last_seen DESC""",
         (start, today(), owner_id),
     ):
         record = dict(row)

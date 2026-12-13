@@ -496,6 +496,7 @@ class Agent:
                 with self.db.connect(write=True) as connection:
                     connection.execute('INSERT INTO activity_events(at,state) VALUES(?,?)',
                                        (self.trusted_clock.now(), 'clock_anomaly'))
+                    self.put(connection, 'clock_anomaly_pending', True)
                 self.clock_alerted = True
             sample = self.activity.sample()
             elapsed, reason = self.activity_clock.advance(sample, day)
@@ -787,6 +788,9 @@ class Agent:
                             (result["status"], row["id"]),
                         )
                 state = self.snapshot()
+                with self.db.connect() as connection:
+                    clock_pending = bool(self.get(connection, "clock_anomaly_pending", False))
+                clock_anomaly = bool(state["clock_warning"] or clock_pending)
                 result = self.http(
                     "/api/agent/heartbeat",
                     {
@@ -796,8 +800,9 @@ class Agent:
                         if state["idle_seconds"] is not None
                         else None,
                         "control_ready": state["control"]["ready"],
-                        "control_status": (("Đồng hồ máy lệch giờ đã xác thực. " if state['clock_warning'] else "")
+                        "control_status": (("Đồng hồ máy lệch giờ đã xác thực. " if clock_anomaly else "")
                                            + state["control"]["status"])[:180],
+                        "clock_anomaly": clock_anomaly,
                         "command_results": self.enforcer.results()
                         if self.enforcer
                         else [],
@@ -811,6 +816,9 @@ class Agent:
                     },
                     identity["access_token"],
                 )
+                if clock_pending:
+                    with self.db.connect(write=True) as connection:
+                        self.put(connection, "clock_anomaly_pending", False)
                 policy = result.get('policy')
                 if policy is None and result.get('policy_version') != self.get_policy_version():
                     policy = self.http('/api/agent/policy', token=identity['access_token'], method='GET')

@@ -81,6 +81,21 @@ class UrgentRoundtrip(unittest.TestCase):
                                   (time.time()-86401,device_id))
                     agent.sync()
                     self.assertEqual(calls_http.count('/api/agent/policy'),1)
+                    # Clock rollback reported on heartbeat records a server audit alert (deduplicated).
+                    from datetime import datetime, timedelta, timezone
+                    old_client_time=(datetime.now(timezone.utc)-timedelta(hours=3)).isoformat()
+                    parent.call('/api/agent/heartbeat','POST',
+                        {'policy_version':agent.get_policy_version(),'client_time':old_client_time,'clock_anomaly':True},
+                        headers={'Authorization':f'Bearer {agent.access_identity()["access_token"]}'})
+                    parent.call('/api/agent/heartbeat','POST',
+                        {'policy_version':agent.get_policy_version(),'client_time':old_client_time,'clock_anomaly':True},
+                        headers={'Authorization':f'Bearer {agent.access_identity()["access_token"]}'})
+                    audit_rows=parent.call(f'/api/parent/audit?device_id={device_id}')['items']
+                    tampered=[r for r in audit_rows if r['action']=='clock_tampered']
+                    self.assertEqual(len(tampered),1)
+                    self.assertLess(tampered[0]['new_value']['drift_seconds'],-10000)
+                    parent_edits=[r for r in audit_rows if r['role']=='parent']
+                    self.assertTrue(any(r.get('actor_name') for r in parent_edits))
 
                     async def exercise():
                         wake=asyncio.Event()

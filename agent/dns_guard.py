@@ -7,9 +7,13 @@ import subprocess
 def windows_dns_servers():
     if os.name != 'nt':
         return None
-    script = ('Get-DnsClientServerAddress | Where-Object {$_.AddressFamily -eq 2 -and '
-              '$_.ServerAddresses.Count -gt 0} | Select-Object -ExpandProperty ServerAddresses '
-              '| ConvertTo-Json -Compress')
+    script = (
+        "$up = @(Get-NetAdapter | Where-Object {$_.Status -eq 'Up'} | "
+        "Select-Object -ExpandProperty ifIndex); "
+        "Get-DnsClientServerAddress | Where-Object {$_.AddressFamily -eq 2 -and "
+        "$_.InterfaceIndex -in $up -and $_.ServerAddresses.Count -gt 0} | "
+        "Select-Object -ExpandProperty ServerAddresses | ConvertTo-Json -Compress"
+    )
     output = subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-Command',script],
                             capture_output=True,text=True,timeout=5,check=True).stdout.strip()
     value=json.loads(output) if output else []

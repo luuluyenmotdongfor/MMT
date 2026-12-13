@@ -46,6 +46,13 @@ class Phase24Units(unittest.TestCase):
         self.assertEqual(check_dns(lambda:['127.0.0.1']), '')
         self.assertIn('không trỏ',check_dns(lambda:['8.8.8.8']))
         self.assertEqual(check_dns(lambda:None),'')
+        from agent.dns_guard import windows_dns_servers
+        fake=type('Result',(),{'stdout':'"127.0.0.1"'})()
+        with patch('agent.dns_guard.os.name','nt'),patch('agent.dns_guard.subprocess.run',return_value=fake) as run:
+            self.assertEqual(windows_dns_servers(),['127.0.0.1'])
+        cmd=run.call_args.args[0][-1]
+        self.assertIn("Status -eq 'Up'",cmd)
+        self.assertIn('InterfaceIndex -in $up',cmd)
 
     def test_report_export_and_owner_sql(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{'MMT_SERVER_DB':str(Path(tmp)/'s.db')}):
@@ -174,10 +181,18 @@ class ErasureIntegration(unittest.TestCase):
                     child_id=parent.call('/api/parent/overview')['devices'][0]['child_id']
                     result=parent.call(f'/api/parent/children/{child_id}/data','DELETE',{})
                     self.assertEqual(result['devices_pending'],1)
+                    overview_after_delete=parent.call('/api/parent/overview')
+                    self.assertEqual(overview_after_delete['devices'],[])
+                    self.assertEqual(overview_after_delete['children'],[])
+                    self.assertEqual(parent.call('/api/parent/children')['items'],[])
                     with agent.db.connect() as c:
                         self.assertEqual(c.execute("SELECT COUNT(*) FROM outbox WHERE status='queued'").fetchone()[0],1)
                     agent.sync()
                     self.assertFalse(agent.snapshot()['paired'])
+                    overview_after_sync=parent.call('/api/parent/overview')
+                    self.assertEqual(overview_after_sync['devices'],[])
+                    self.assertEqual(overview_after_sync['children'],[])
+                    self.assertEqual(parent.call('/api/parent/children')['items'],[])
                     with closing(sqlite3.connect(lab.environment['MMT_SERVER_DB'])) as c, c:
                         self.assertEqual(c.execute('SELECT COUNT(*) FROM requests WHERE device_id=?',(did,)).fetchone()[0],0)
                         self.assertIsNotNone(c.execute('SELECT ack_at FROM erase_jobs WHERE device_id=?',(did,)).fetchone()[0])

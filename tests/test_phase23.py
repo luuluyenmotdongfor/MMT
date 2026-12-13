@@ -105,6 +105,7 @@ class Phase23Rules(unittest.TestCase):
         self.assertTrue(all(category == 'education' for domain, category in DOMAIN_DATASET if domain in schools))
         self.assertTrue(default_web_policy('6-8')['safe_search'])
         self.assertTrue(default_web_policy('7-11')['enabled'])
+        self.assertEqual(decision('social-001.example', default_web_policy('7-11'))[0], 'block')
 
     def test_safety_allowlist_cannot_be_overridden(self):
         for domain in SAFETY_DOMAINS:

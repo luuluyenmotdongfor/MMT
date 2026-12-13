@@ -311,18 +311,16 @@ def add_user(body: UserCreate, request: Request, u=Depends(admin)):
 def children(request: Request, u=Depends(parent)):
     with request.app.state.db.connect() as c:
         rows = c.execute(
-            "SELECT * FROM children WHERE owner_id=? ORDER BY created", (u["id"],)
+            "SELECT * FROM children WHERE owner_id=? AND id NOT IN (SELECT child_id FROM erased_children) ORDER BY created",
+            (u["id"],),
         ).fetchall()
-    return {
-        "items": [
-            {
-                "id": r["id"],
-                "name": read_text(r["display_name"], f"children:{r['id']}:name"),
-                "age_band": r["age_band"],
-            }
-            for r in rows
-        ]
-    }
+    items = []
+    for r in rows:
+        name = read_text(r["display_name"], f"children:{r['id']}:name")
+        if r["age_band"] == "custom" and name == "Hồ sơ đã xóa":
+            continue
+        items.append({"id": r["id"], "name": name, "age_band": r["age_band"]})
+    return {"items": items}
 
 
 @router.post("/api/parent/children")

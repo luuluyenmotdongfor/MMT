@@ -41,6 +41,8 @@ def erase_child(c, child_id, owner_id):
     c.execute("DELETE FROM users WHERE role='child-view' AND child_id=? AND owner_id=?", (child_id,owner_id))
     c.execute('UPDATE children SET display_name=?,age_band=? WHERE id=? AND owner_id=?',
               (encrypt('Hồ sơ đã xóa',f'children:{child_id}:name'),'custom',child_id,owner_id))
+    c.execute('INSERT OR REPLACE INTO erased_children(child_id,erased_at) VALUES(?,?)',
+              (child_id, time.time()))
     return {'ok':True,'devices_pending':len(device_ids)}
 
 

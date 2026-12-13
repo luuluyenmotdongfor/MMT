@@ -97,14 +97,14 @@ class WindowsApplications:
             import pywintypes
             original = None
             try:
-                translations = win32api.GetFileVersionInfo(path, r'\VarFileInfo\Translation')
+                translations = win32api.GetFileVersionInfo(path, r'\VarFileInfo\Translation') or ()
                 for lang, codepage in translations:
                     field = rf'\StringFileInfo\{lang:04x}{codepage:04x}\OriginalFilename'
                     value = win32api.GetFileVersionInfo(path, field)
                     if value:
                         original = ntpath.basename(value).casefold()
                         break
-            except (OSError, pywintypes.error):
+            except (OSError, pywintypes.error, TypeError, ValueError):
                 pass
             if len(self.original_names) >= 200:
                 self.original_names.clear()

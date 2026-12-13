@@ -76,6 +76,7 @@ def run_tray():
     detail = ttk.Label(notice, wraplength=490)
     detail.pack(padx=22, pady=10)
     shown, pending, pause, next_result = '', '', None, None
+    has_countdown, dismissed_info = False, ''
     web_report, web_dismiss, web_id, feedback_seen = None, None, '', set()
     web_popup = tk.Toplevel(root)
     web_popup.withdraw()
@@ -106,9 +107,18 @@ def run_tray():
         pause = pending
         notice.withdraw()
 
-    ttk.Button(notice, text='Hoãn 10 phút', command=defer).pack(side='left', padx=25)
+    def close_notice():
+        nonlocal dismissed_info
+        if has_countdown:
+            notice.lift()
+            return
+        dismissed_info = pending
+        notice.withdraw()
+
+    defer_button = ttk.Button(notice, text='Hoãn 10 phút (bản lab)', command=defer)
+    defer_button.pack(side='left', padx=25)
     ttk.Button(notice, text='Xin thêm giờ', command=lambda: webbrowser.open('http://127.0.0.1:8765')).pack(side='right', padx=25)
-    notice.protocol('WM_DELETE_WINDOW', defer)
+    notice.protocol('WM_DELETE_WINDOW', close_notice)
     threading.Thread(target=icon.run, daemon=True).start()
     for _ in range(30):
         if icon.visible:
@@ -124,7 +134,7 @@ def run_tray():
         raise RuntimeError('Không thể thông báo khởi động trong tray.')
 
     def pulse():
-        nonlocal shown, pending, pause, next_result, web_report, web_dismiss, web_id
+        nonlocal shown, pending, pause, next_result, web_report, web_dismiss, web_id, has_countdown, dismissed_info
         if not icon.visible:
             root.quit()
             return
@@ -163,6 +173,9 @@ def run_tray():
         if new.get('id') != pending:
             pending = new.get('id', '')
             shown = ''
+            dismissed_info = ''
+        has_countdown = bool(pending and 'seconds' in new)
+        defer_button.config(state='normal' if has_countdown else 'disabled')
         if pending:
             title.config(text=new.get('title', 'Bố mẹ đặt giới hạn dùng máy'))
             message = str(new.get('description', 'Hãy lưu bài trước khi tiếp tục.'))[:400]
@@ -170,16 +183,20 @@ def run_tray():
                 action = new.get('action', 'Khóa máy')
                 message += f"\n{action} sau {new['seconds']} giây."
             detail.config(text=message)
-            if not notice.winfo_viewable():
+            if not notice.winfo_viewable() and (has_countdown or pending != dismissed_info):
                 notice.deiconify()
                 notice.lift()
             shown = pending if notice.winfo_viewable() else ''
         else:
+            has_countdown = False
+            dismissed_info = ''
             notice.withdraw()
         blocked = answer.get('web_notice') or {}
         if blocked.get('id') and blocked['id'] != web_id:
             web_id = blocked['id']
-            web_title.config(text=f"Trang {blocked['subject']} bị chặn")
+            subject = str(blocked['subject']).strip()
+            heading = f"{subject[0].upper()}{subject[1:]} bị chặn" if subject.lower().startswith('trang ') else f"Trang {subject} bị chặn"
+            web_title.config(text=heading)
             reasons = {'category': 'Trang thuộc nhóm nội dung đã giới hạn',
                        'blocklist': 'Trang có trong danh sách chặn',
                        'schedule': 'Trang đang ngoài khung giờ được dùng',

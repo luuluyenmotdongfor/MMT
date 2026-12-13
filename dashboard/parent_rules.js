@@ -1,19 +1,31 @@
 "use strict";
 let scheduleDevice="", appEditing=null;
 
+function defaultAppCategory(name){
+  const n=String(name||"").toLowerCase();
+  if(/^(msedge|chrome|firefox|brave|opera|coccoc|browser)\.exe$/.test(n))return "browser";
+  if(/^(code|antigravity|antigravity ide|devenv|pycharm.*|idea.*|python|pythonw|py|powershell|pwsh|windowsterminal|wt|winword|excel|powerpnt|onenote|notion|anki|geogebra|zoom|teams|ms-teams)\.exe$/.test(n))return "study";
+  if(/^(riot client.*|league.*|valorant.*|steam.*|epicgameslauncher|roblox.*|minecraft.*|genshin.*|garena.*)\.exe$/.test(n))return "game";
+  if(/^(spotify|vlc|discord|netflix|tiktok|zalo|messenger)\.exe$/.test(n))return "entertainment";
+  return "other";
+}
+function appCategory(app){
+  return app?.rule?.category||defaultAppCategory(app?.name);
+}
+
 function renderApplications(data){
   const devices=data.devices.filter(d=>d.measurement_mode==="windows"), apps=data.applications||[];
   return `<section class="heading"><div class="eyebrow">Đúng lúc, đúng ứng dụng</div><h1>Ứng dụng & Lịch sử dụng</h1><p>Đặt lịch cho máy và quy tắc riêng cho từng ứng dụng. Giờ Việt Nam (UTC+7).</p></section>
   <div class="note">Ứng dụng mới mặc định được phép. Agent ghi nhận tên file chạy và thời gian ở phía trước; không ghi tên tài liệu, nội dung gõ hay URL. Muốn thêm app, mở và dùng app đó vài giây trên máy con.</div>
   <section class="device-grid">${devices.map(d=>`<article class="card"><h3>${escapeHtml(d.name)}</h3><p class="muted small-text">${escapeHtml(scheduleText(d.schedule_policy))}</p><button class="secondary small" data-schedule="${d.id}">Chỉnh lịch dùng máy</button></article>`).join("")||'<div class="card">Chưa có thiết bị Windows.</div>'}</section>
-  <div class="section-head"><h2>Ứng dụng đã ghi nhận</h2></div><section class="card">${apps.length?apps.map(a=>`<article class="app-row"><div class="row wrap"><div><h3>${escapeHtml(a.rule?.label||a.name)}</h3><span class="muted small-text">${escapeHtml(a.device_name)} · ${categoryText[a.rule?.category||"other"]}</span></div><span class="badge">${duration(a.used_seconds)} hôm nay</span></div><p class="small-text" style="margin:12px 0">${a.protected_reason?escapeHtml(a.protected_reason):!a.rule?.enabled?"Chưa bật hạn chế":a.rule.blocked?"Chặn ứng dụng sau cảnh báo":`${a.rule.daily_minutes?`${a.rule.daily_minutes} phút/ngày · `:""}${escapeHtml(scheduleText(a.rule.schedule))}`}</p><details><summary class="small-text">Nhận diện ứng dụng</summary><p class="app-path"></p><p class="app-path">SHA-256: ${escapeHtml(a.app_id)}</p><p class="muted small-text">Chưa xác minh chữ ký nhà phát hành. Bản cập nhật làm đổi file sẽ có mã mới; cần đặt lại quy tắc.</p></details><button class="secondary small" data-app-rule="${a.app_id}" data-device="${a.device_id}">Chỉnh quy tắc</button></article>`).join(""):'<p class="muted">Chưa ghi nhận ứng dụng. Agent Windows sẽ gửi danh sách ở lần đồng bộ tiếp theo sau khi con dùng app.</p>'}</section>`;
+  <div class="section-head"><h2>Ứng dụng đã ghi nhận</h2></div><section class="card">${apps.length?apps.map(a=>`<article class="app-row"><div class="row wrap"><div><h3>${escapeHtml(a.rule?.label||a.name)}</h3><span class="muted small-text">${escapeHtml(a.device_name)} · ${categoryText[appCategory(a)]}${a.rule?.category?"":" (gợi ý)"}</span></div><span class="badge">${duration(a.used_seconds)} hôm nay</span></div><p class="small-text" style="margin:12px 0">${a.protected_reason?escapeHtml(a.protected_reason):!a.rule?.enabled?"Chưa bật hạn chế":a.rule.blocked?"Chặn ứng dụng sau cảnh báo":`${a.rule.daily_minutes?`${a.rule.daily_minutes} phút/ngày · `:""}${escapeHtml(scheduleText(a.rule.schedule))}`}</p><details><summary class="small-text">Nhận diện ứng dụng</summary><p class="app-path"></p><p class="app-path">SHA-256: ${escapeHtml(a.app_id)}</p><p class="muted small-text">Chưa xác minh chữ ký nhà phát hành. Bản cập nhật làm đổi file sẽ có mã mới; cần đặt lại quy tắc.</p></details><button class="secondary small" data-app-rule="${a.app_id}" data-device="${a.device_id}">Chỉnh quy tắc</button></article>`).join(""):'<p class="muted">Chưa ghi nhận ứng dụng. Agent Windows sẽ gửi danh sách ở lần đồng bộ tiếp theo sau khi con dùng app.</p>'}</section>`;
 }
 
 function renderAppReport(apps){
   const rows=[...apps].filter(a=>a.week_seconds>0).sort((a,b)=>b.week_seconds-a.week_seconds), groups={};
-  for(const a of rows){const group=a.rule?.category||"other";groups[group]=(groups[group]||0)+a.week_seconds;}
+  for(const a of rows){const group=appCategory(a);groups[group]=(groups[group]||0)+a.week_seconds;}
   const total=rows.reduce((sum,a)=>sum+a.week_seconds,0);
-  return `<div class="section-head"><h2>Ứng dụng trong 7 ngày</h2></div><section class="card"><p class="muted small-text">Chỉ tính app ở phía trước trong các khoảng đang hoạt động. Tổng có thể thấp hơn thời gian dùng máy vì lúc chuyển app hoặc không đọc được danh tính.</p>${rows.length?`<div class="table-scroll"><table class="app-report"><thead><tr><th>Ứng dụng</th><th>Thiết bị</th><th>Nhóm</th><th>Thời gian</th></tr></thead><tbody>${rows.map(a=>`<tr><td>${escapeHtml(a.rule?.label||a.name)}</td><td>${escapeHtml(a.device_name)}</td><td>${categoryText[a.rule?.category||"other"]}</td><td>${duration(a.week_seconds)}</td></tr>`).join("")}</tbody></table></div><h3 style="margin-top:24px">Phân bổ theo nhóm hiện tại</h3>${Object.entries(groups).map(([group,seconds])=>`<div class="row small-text"><span>${categoryText[group]}</span><span>${Math.round(seconds*100/total)}% · ${duration(seconds)}</span></div><div class="meter"><span style="width:${seconds*100/total}%"></span></div>`).join("")}`:'<p class="muted">Chưa có thời lượng ứng dụng.</p>'}</section>`;
+  return `<div class="section-head"><h2>Ứng dụng trong 7 ngày</h2></div><section class="card"><p class="muted small-text">Chỉ tính app ở phía trước trong các khoảng đang hoạt động. Tổng có thể thấp hơn thời gian dùng máy vì lúc chuyển app hoặc không đọc được danh tính.</p>${rows.length?`<div class="table-scroll"><table class="app-report"><thead><tr><th>Ứng dụng</th><th>Thiết bị</th><th>Nhóm</th><th>Thời gian</th></tr></thead><tbody>${rows.map(a=>`<tr><td>${escapeHtml(a.rule?.label||a.name)}</td><td>${escapeHtml(a.device_name)}</td><td>${categoryText[appCategory(a)]}</td><td>${duration(a.week_seconds)}</td></tr>`).join("")}</tbody></table></div><h3 style="margin-top:24px">Phân bổ theo nhóm hiện tại</h3><p class="muted small-text">Các ứng dụng quen thuộc được gợi ý nhóm tự động; phụ huynh có thể đổi lại nhóm bất kỳ trong <strong>Ứng dụng & Lịch → Chỉnh quy tắc</strong> (cần bấm Lưu quy tắc để áp dụng hạn mức nhóm trên agent).</p>${Object.entries(groups).map(([group,seconds])=>`<div class="row small-text"><span>${categoryText[group]}</span><span>${Math.round(seconds*100/total)}% · ${duration(seconds)}</span></div><div class="meter"><span style="width:${seconds*100/total}%"></span></div>`).join("")}`:'<p class="muted">Chưa có thời lượng ứng dụng.</p>'}</section>`;
 }
 
 function addWindow(container, value={days:[0,1,2,3,4,5,6],start:360,end:1260}){
@@ -69,7 +81,7 @@ document.addEventListener("click",event=>{
   const button=event.target.closest("button");if(!button)return;
   if(button.dataset.addWindow)addWindow($("#"+button.dataset.addWindow));
   if(button.hasAttribute("data-remove-window"))button.closest(".schedule-window").remove();
-  if(button.hasAttribute("data-slot")){button.classList.toggle("selected");button.setAttribute("aria-pressed",String(button.classList.contains("selected")));}
+  if(button.hasAttribute("data-slot")){const on=button.classList.toggle("selected");button.setAttribute("aria-pressed",String(on));if(on)$("#schedule-enabled").checked=true;}
   if(button.dataset.schedule){
     const device=overview.devices.find(d=>d.id===button.dataset.schedule);scheduleDevice=device.id;
     $("#schedule-device").textContent=device.name;$("#schedule-enabled").checked=!!device.schedule_policy?.enabled;
@@ -79,7 +91,7 @@ document.addEventListener("click",event=>{
     const app=overview.applications.find(a=>a.app_id===button.dataset.appRule&&a.device_id===button.dataset.device);appEditing=app;
     const rule=app.rule||{};
     $("#app-rule-device").textContent=app.device_name+" · "+app.name;
-    $("#app-label").value=(rule.label||app.name).slice(0,80);$("#app-category").value=rule.category||"other";
+    $("#app-label").value=(rule.label||app.name).slice(0,80);$("#app-category").value=appCategory(app);
     $("#app-rule-enabled").disabled=!!app.protected_reason;$("#app-rule-enabled").checked=!!rule.enabled&&!app.protected_reason;
     $("#app-protected").textContent=app.protected_reason;$("#app-blocked").checked=!!rule.blocked;
     $("#app-daily-minutes").value=rule.daily_minutes??"";$("#app-schedule-enabled").checked=!!rule.schedule?.enabled;

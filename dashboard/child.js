@@ -1,5 +1,8 @@
 "use strict";
-let childState, loading=false;
+let childState, loading=false, lastAuditJson="", lastAppsJson="";
+function renderChildAppCard(a){
+  return `<article class="request"><div class="row wrap"><strong>${escapeHtml(a.rule?.label||a.name)}</strong><span class="badge">${duration(a.used_seconds)} hôm nay</span></div><p class="small-text">${escapeHtml(a.granted?"Phụ huynh đang cho phép tạm thời":a.restriction||"Được dùng theo quy tắc hiện tại")}</p><p class="muted small-text">${escapeHtml(scheduleText(a.rule?.enabled?a.rule.schedule:null))}${a.rule?.enabled&&a.rule.daily_minutes?` · ${a.rule.daily_minutes} phút/ngày`:""}</p></article>`;
+}
 async function refreshChild(){
   if(loading)return;loading=true;
   try{
@@ -35,14 +38,30 @@ async function refreshChild(){
       $("#child-apps-card").hidden=!windows;
       $("#child-device-schedule").textContent=`Lịch dùng máy: ${scheduleText(s.schedule_policy)} · UTC+7`;
       $("#child-foreground").textContent=s.applications?.foreground?`Ứng dụng phía trước: ${s.applications.foreground}`:"Chưa ghi nhận ứng dụng phía trước.";
-      $("#child-app-list").innerHTML=(s.applications?.items||[]).map(a=>`<article class="request"><div class="row wrap"><strong>${escapeHtml(a.rule?.label||a.name)}</strong><span class="badge">${duration(a.used_seconds)} hôm nay</span></div><p class="small-text">${escapeHtml(a.granted?"Phụ huynh đang cho phép tạm thời":a.restriction||"Được dùng theo quy tắc hiện tại")}</p><p class="muted small-text">${escapeHtml(scheduleText(a.rule?.enabled?a.rule.schedule:null))}${a.rule?.enabled&&a.rule.daily_minutes?` · ${a.rule.daily_minutes} phút/ngày`:""}</p></article>`).join("")||'<p class="muted">Ứng dụng sẽ xuất hiện sau khi con mở và sử dụng.</p>';
+      const apps=s.applications?.items||[];
+      const appsJson=JSON.stringify(apps);
+      if(appsJson!==lastAppsJson){
+        const pastOpen=$("#child-app-list").querySelector?.("details.past-apps[open]")?" open":"";
+        const activeApps=apps.filter(a=>(a.used_seconds||0)>0||a.rule?.enabled||a.restriction||a.granted).sort((a,b)=>(b.used_seconds||0)-(a.used_seconds||0));
+        const pastApps=apps.filter(a=>!((a.used_seconds||0)>0||a.rule?.enabled||a.restriction||a.granted));
+        const activeMarkup=activeApps.length?activeApps.map(renderChildAppCard).join(""):pastApps.length?'<p class="muted">Hôm nay con chưa dùng ứng dụng nào.</p>':'<p class="muted">Ứng dụng sẽ xuất hiện sau khi con mở và sử dụng.</p>';
+        const pastMarkup=pastApps.length?`<details class="past-apps"${pastOpen}><summary>Xem thêm ${pastApps.length} ứng dụng đã dùng trước đây (0 giây hôm nay)</summary>${pastApps.map(renderChildAppCard).join("")}</details>`:"";
+        $("#child-app-list").innerHTML=activeMarkup+pastMarkup;
+        lastAppsJson=appsJson;
+      }
       const options=(s.applications?.items||[]).filter(a=>!a.protected_reason).map(a=>`<option value="${a.app_id}">${escapeHtml(a.rule?.label||a.name)}</option>`).join("");
       if($("#request-app").innerHTML!==options){const selected=$("#request-app").value;$("#request-app").innerHTML=options;if((s.applications?.items||[]).some(a=>a.app_id===selected))$("#request-app").value=selected;}
       $("#child-week").innerHTML=`<table class="week-table"><thead><tr><th>Ngày (UTC+7)</th><th>Thời gian</th></tr></thead><tbody>${(s.week||[]).map(d=>`<tr><td>${escapeHtml(d.day)}</td><td>${duration(d.seconds)}</td></tr>`).join("")}</tbody></table>`;
       $("#child-week-apps").innerHTML=(s.applications?.items||[]).filter(a=>a.week_seconds).sort((a,b)=>b.week_seconds-a.week_seconds).map(a=>`<div class="row" style="padding:10px 0"><span>${escapeHtml(a.rule?.label||a.name)}</span><strong>${duration(a.week_seconds)}</strong></div>`).join("");
       const report=s.report||{};
-      $("#child-summary").innerHTML=`${childWeekChart(report.week||s.week)}<p>Hôm nay: ${duration(report.today_seconds||0)} · Đã chặn ${report.blocked_count||0} lần.</p><p>Ứng dụng: ${(report.top_apps||[]).map(a=>`${escapeHtml(a.subject)} (${duration(a.seconds)})`).join(", ")||"Chưa có"}</p><p>Trang web: ${(report.top_domains||[]).map(a=>`${escapeHtml(a.subject)} (${a.queries} lượt)`).join(", ")||"Chưa có"}</p>`;
-      $("#child-audit").innerHTML=childAudit(s.audit);
+      const childWeeks=(report.weeks||[]).length?childWeekChart(report.weeks.map(w=>({day:`${w.start} – ${w.end}`,seconds:w.seconds})),"Thời gian em dùng máy theo tuần"):"";
+      $("#child-summary").innerHTML=`${childSummaryCards(report)}${childWeekChart(report.week||s.week)}${childWeeks}`;
+      const auditJson=JSON.stringify(s.audit||[]);
+      if(auditJson!==lastAuditJson){
+        const openKeys=new Set([...($("#child-audit").querySelectorAll?.("details[open]")||[])].map(el=>el.dataset?.auditKey).filter(Boolean));
+        $("#child-audit").innerHTML=childAudit(s.audit,openKeys);
+        lastAuditJson=auditJson;
+      }
       $("#transparency-state").textContent=s.transparency?.acknowledged?`Con đã xác nhận đọc bản giải thích ${s.transparency.version} lúc ${localTime(s.transparency.at)}.`:"Chưa ghi nhận xác nhận đọc giải thích từ con.";
       $("#acknowledge").textContent=s.transparency?.acknowledged?"Con muốn xem lại và trao đổi thêm":"Con đã đọc và hiểu giải thích";
       $("#activity-log-card").hidden=!windows;

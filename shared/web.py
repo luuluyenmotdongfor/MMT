@@ -130,6 +130,6 @@ def default_web_policy(age_band='6-8'):
     groups = []
     for category in CATEGORY_NAMES:
         groups.append({'category': category,
-                       'action': 'block' if category in ('age_inappropriate', 'games') else 'allow',
+                       'action': 'block' if category in ('age_inappropriate', 'games', 'social') else 'allow',
                        'domains': [domain for domain, group in DOMAIN_DATASET if group == category]})
     return WebPolicy(enabled=True, safe_search=True, categories=groups).model_dump()

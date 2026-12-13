@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -25,20 +26,79 @@ def stage_install():
         raise RuntimeError('Install Python for all users under Program Files before installing LocalSystem service')
     target.mkdir(parents=True, exist_ok=True)
     protect_install(target)
+    same_venv = (
+        (target / '.venv/Scripts/python.exe').is_file()
+        and (target / 'requirements-lock.txt').is_file()
+        and (target / 'requirements-lock.txt').read_bytes() == (ROOT / 'requirements-lock.txt').read_bytes()
+    )
     for name in ('agent', 'server', 'dashboard', 'scripts', 'shared'):
         shutil.copytree(ROOT / name, target / name, dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '*.db', '.git'))
+        protect_install(target / name)
+        for path in (target / name).rglob('*'):
+            protect_install(path)
     for name in ('requirements.txt', 'requirements-lock.txt'):
         shutil.copy2(ROOT / name, target / name)
-    shutil.copytree(ROOT / '.venv', target / '.venv', dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
-    for path in target.rglob('*'):
-        protect_install(path)
+        protect_install(target / name)
+    if not same_venv:
+        shutil.copytree(ROOT / '.venv', target / '.venv', dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+        protect_install(target / '.venv')
+        for path in (target / '.venv').rglob('*'):
+            protect_install(path)
     return target
 
 
 def command(*args, installed_cwd=None):
     subprocess.run(args, check=True, cwd=installed_cwd or ROOT)
+
+
+def stop_service_if_present(target=None):
+    import psutil
+    import pywintypes
+    import win32service
+    import win32serviceutil
+
+    try:
+        status = win32serviceutil.QueryServiceStatus(NAME)[1]
+    except pywintypes.error:
+        return
+    if status != win32service.SERVICE_STOPPED:
+        if status != win32service.SERVICE_STOP_PENDING:
+            win32serviceutil.StopService(NAME)
+        win32serviceutil.WaitForServiceStatus(NAME, win32service.SERVICE_STOPPED, 30)
+    if target is None:
+        return
+    needle = str(Path(target).resolve()).lower()
+    own_pid = os.getpid()
+
+    def matching_procs():
+        found = []
+        for proc in psutil.process_iter(['pid', 'exe', 'cwd', 'cmdline']):
+            try:
+                if proc.info.get('pid') == own_pid:
+                    continue
+                parts = [proc.info.get('exe') or '', proc.info.get('cwd') or '', *(proc.info.get('cmdline') or ())]
+                if any(needle in str(part).lower() for part in parts if part):
+                    found.append(proc)
+            except (psutil.Error, OSError, ValueError):
+                continue
+        return found
+
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if not matching_procs():
+            break
+        time.sleep(.25)
+    leftover = matching_procs()
+    for proc in leftover:
+        try:
+            proc.terminate()
+        except psutil.Error:
+            pass
+    if leftover:
+        psutil.wait_procs(leftover, timeout=3)
+    time.sleep(.5)
 
 
 def main():
@@ -58,15 +118,11 @@ def main():
         from agent.service_config import save_config
         save_config(args.server_url, args.ca, args.pin)
     if args.action == 'configure':
-        import win32service
-        import win32serviceutil
-        status = win32serviceutil.QueryServiceStatus(NAME)[1]
-        if status != win32service.SERVICE_STOPPED:
-            if status != win32service.SERVICE_STOP_PENDING:
-                win32serviceutil.StopService(NAME)
-            win32serviceutil.WaitForServiceStatus(NAME, win32service.SERVICE_STOPPED, 30)
+        stop_service_if_present()
         command('sc.exe', 'start', NAME)
     elif args.action == 'install':
+        from agent.install_store import installed_root
+        stop_service_if_present(installed_root())
         target = stage_install()
         command(str(target / '.venv/Scripts/python.exe'), '-m', 'agent.service', '--startup', 'auto', 'install', installed_cwd=target)
         command('sc.exe', 'config', NAME, 'obj=', 'LocalSystem')

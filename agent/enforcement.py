@@ -312,7 +312,7 @@ class Enforcer:
         return self.agent.apps.next_violation() if self.agent.apps else None
 
     def quota_warning(self, state, mono):
-        if not state.get('paired') or not state.get('lock_on_limit') or state.get('quota_suspended'):
+        if not state.get('paired') or state.get('quota_suspended'):
             return
         remaining = state['remaining_seconds']
         previous = self.last_remaining

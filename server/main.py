@@ -207,6 +207,7 @@ class AppUsage(Usage):
 class Heartbeat(Body):
     policy_version: int | None = Field(default=None, ge=0, strict=True)
     client_time: datetime | None = None
+    clock_anomaly: bool = Field(default=False, strict=True)
     usage: list[Usage] = Field(default_factory=list, max_length=90)
     activity_state: Literal[
         "unknown",
@@ -315,11 +316,20 @@ def overview(request: Request, session=Depends(parent)):
             )
         ]
         applications = apps.inventory(connection, session["id"])
+        active_children = parent_children(request, session)["items"]
+        active_child_ids = {c["id"] for c in active_children}
         devices = []
         for row in connection.execute(
-            "SELECT id,last_seen,created FROM devices WHERE owner_id=? ORDER BY created",
+            """SELECT id,child_id,last_seen,created FROM devices
+            WHERE owner_id=?
+              AND revoked_at IS NULL
+              AND id NOT IN (SELECT device_id FROM erase_jobs)
+              AND child_id NOT IN (SELECT child_id FROM erased_children)
+            ORDER BY created""",
             (session["id"],),
         ):
+            if row["child_id"] not in active_child_ids:
+                continue
             snapshot = policy_snapshot(connection, row["id"], session["id"])
             snapshot.update(
                 offline_expired=bool(
@@ -364,7 +374,7 @@ def overview(request: Request, session=Depends(parent)):
         )
     return {
         "day": today(),
-        "children": parent_children(request, session)["items"],
+        "children": active_children,
         "devices": devices,
         "requests": requests,
         "week": week,
@@ -394,7 +404,9 @@ def audit_history(
         items = [
             decode_audit(r)
             for r in connection.execute(
-                f"SELECT a.* FROM audit_logs a {where} ORDER BY a.id DESC LIMIT ? OFFSET ?",
+                f"""SELECT a.*, u.username AS actor_name FROM audit_logs a
+                LEFT JOIN users u ON u.id=a.actor AND u.owner_id=a.owner_id
+                {where} ORDER BY a.id DESC LIMIT ? OFFSET ?""",
                 (*values, limit, offset),
             )
         ]
@@ -683,15 +695,42 @@ def heartbeat(body: Heartbeat, request: Request, agent=Depends(device)):
                 DO UPDATE SET seconds=MAX(usage.seconds,excluded.seconds)""",
                 (agent["id"], row.day.isoformat(), row.seconds),
             )
+        now_ts = time.time()
+        drift_seconds = round(body.client_time.timestamp() - now_ts) if body.client_time is not None else 0
+        clock_tampered = bool(body.clock_anomaly or (body.client_time is not None and abs(drift_seconds) > 30))
+        control_status = body.control_status
+        if clock_tampered:
+            if "lệch giờ" not in control_status.lower():
+                control_status = ("Đồng hồ máy lệch giờ đã xác thực. " + control_status)[:180]
+            last_clock = connection.execute(
+                "SELECT timestamp FROM audit_logs WHERE device_id=? AND action='clock_tampered' ORDER BY id DESC LIMIT 1",
+                (agent["id"],),
+            ).fetchone()
+            if not last_clock or now_ts - last_clock["timestamp"] >= 600:
+                source = (
+                    "agent_and_server"
+                    if (body.clock_anomaly and body.client_time is not None and abs(drift_seconds) > 30)
+                    else ("agent" if body.clock_anomaly else "server_heartbeat")
+                )
+                control.audit(
+                    connection,
+                    agent["id"],
+                    "clock_tampered",
+                    "Phát hiện đồng hồ hệ thống lệch so với giờ máy chủ.",
+                    old_value={"drift_seconds": 0},
+                    new_value={"drift_seconds": drift_seconds, "source": source},
+                    actor=agent["id"],
+                    role="device",
+                )
         connection.execute(
             """UPDATE devices SET last_seen=?,activity_state=?,idle_seconds=?,control_ready=?,control_status=?
             WHERE id=?""",
             (
-                time.time(),
+                now_ts,
                 body.activity_state,
                 body.idle_seconds,
                 body.control_ready and agent["measurement_mode"] == "windows",
-                body.control_status,
+                control_status,
                 agent["id"],
             ),
         )
