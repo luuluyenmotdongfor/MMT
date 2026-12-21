@@ -85,6 +85,21 @@ class Phase23Rules(unittest.TestCase):
                 self.assertEqual(clock.now(), server+elapsed)
                 self.assertFalse(clock.restore())
 
+    def test_legacy_clock_anchor_is_migrated_once_without_extending_expired_lease(self):
+        server = 1_800_000_000
+        for mono, elapsed in ((600,4*86400),(100,1800)):
+            with self.subTest(mono=mono), patch('agent.clock_guard.boot_id', return_value='new'), \
+                 patch('agent.clock_guard.time.monotonic', return_value=mono), \
+                 patch('agent.clock_guard.time.time', return_value=server+elapsed):
+                clock=TrustedClock({'server':server,'mono':500})
+                self.assertTrue(clock.restore())
+                self.assertEqual(clock.now(),server+elapsed)
+                self.assertFalse(clock.restore())
+                self.assertEqual(clock.anchor['boot'],'new')
+                confirmed = datetime.fromtimestamp(server+60,timezone.utc).isoformat()
+                clock.update(confirmed,wall=server+elapsed,mono=mono)
+                self.assertEqual(clock.now(),server+60)
+
     def test_dns_worker_fails_open_immediately_without_visible_tray(self):
         with tempfile.TemporaryDirectory() as folder:
             agent = Agent(Path(folder) / 'agent.db', 'http://127.0.0.1:8000')

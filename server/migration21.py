@@ -67,6 +67,10 @@ CREATE TABLE IF NOT EXISTS erase_jobs (
 CREATE TABLE IF NOT EXISTS erased_children (
  child_id TEXT PRIMARY KEY REFERENCES children(id), erased_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS clock_alert_receipts (
+ device_id TEXT NOT NULL REFERENCES devices(id), id TEXT NOT NULL,
+ ts REAL NOT NULL, received REAL NOT NULL, PRIMARY KEY(device_id,id)
+);
 """
 
 

@@ -2,16 +2,17 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const root=require('path').resolve(__dirname,'..');
 function surface(name){
+ const handlers={};
  const html=fs.readFileSync(`${root}/dashboard/${name}.html`,'utf8');
  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(ids).size,ids.length);
  const nodes=Object.fromEntries(ids.map(id=>['#'+id,{innerHTML:'',textContent:'',hidden:false,value:'',className:'',style:{setProperty(){}},classList:{toggle(){}},addEventListener(){},setAttribute(){},removeAttribute(){},showModal(){},close(){},reset(){}}]));
- const context=vm.createContext({document:{querySelector:s=>{assert(nodes[s],`missing HTML ID ${s}`);return nodes[s]},querySelectorAll:()=>[],addEventListener(){}},setInterval(){},setTimeout(){},clearTimeout(){},fetch:()=>new Promise(()=>{}),AbortSignal,Date,console,crypto:require('crypto').webcrypto});
+ const context=vm.createContext({document:{querySelector:s=>{assert(nodes[s],`missing HTML ID ${s}`);return nodes[s]},querySelectorAll:()=>[],addEventListener(type,handler){(handlers[type]??=[]).push(handler);}},setInterval(){},setTimeout(){},clearTimeout(){},fetch:()=>new Promise(()=>{}),AbortSignal,Date,console,crypto:require('crypto').webcrypto});
  const scripts=[...html.matchAll(/<script defer src="\/assets\/([^"/]+)"/g)].map(m=>m[1]);
  for(const script of scripts)vm.runInContext(fs.readFileSync(`${root}/dashboard/${script}`,'utf8'),context);
- return {context,nodes};
+ return {context,nodes,handlers};
 }
 (async()=>{
- const {context,nodes}=surface('parent');
+ const {context,nodes,handlers}=surface('parent');
  const app={app_id:'a'.repeat(64),device_id:'123',name:'<img src=x onerror=alert(1)>',exe_path:'<script>bad</script>',device_name:'Fixture',used_seconds:30,week_seconds:600,protected_reason:'',rule:{label:'<img src=x>',category:'game',enabled:true,blocked:false,daily_minutes:30,schedule:{enabled:true,windows:[{days:[5],start:1320,end:60}]}}};
  context.fixture={day:'2026-11-03',devices:[{id:'123',name:'<img src=x>',measurement_mode:'windows',used_seconds:70,daily_seconds:60,bonus_seconds:0,online:true,activity_state:'active',lock_on_limit:1,control_ready:true,control_status:'Sẵn sàng',schedule_policy:{enabled:false}}],requests:[],week:[{day:'2026-11-03',windows_seconds:70,demo_seconds:0}],applications:[app,{...app,app_id:'b'.repeat(64),used_seconds:20,week_seconds:300,rule:{...app.rule,category:'study'},protected_reason:'Protected fixture'}],commands:[{id:'456',name:'<script>bad</script>',status:'warning',detail:'<b>unsafe</b>',created:1}]};
  for(const page of ['overview','apps','web','controls','requests','reports','family','audit']){
@@ -30,6 +31,16 @@ function surface(name){
  for(const age of ['6','7-11','12-17','6-8','9-11','12-14'])assert(familySelect.includes('<option value="'+age+'">'));
  context.fixture.requests=[{id:'request-id',device_id:'123',kind:'app',app_id:app.app_id,minutes:10,name:'<img src=x>',day:'2026-11-03',reason:'<script>bad</script>',status:'pending'}];
  vm.runInContext("overview=fixture;page='requests';render()",context);assert(nodes['#view'].innerHTML.includes('Xin mở'));assert(!nodes['#view'].innerHTML.includes('<img src=x'));
+ const draft={dataset:{feedback:'request-id'},value:'Con nhớ lưu bài <nhé> & nghỉ'};
+ handlers.input.forEach(handler=>handler({target:draft}));
+ context.document.activeElement=draft;nodes['#view'].contains=node=>node===draft;
+ const editingHtml=nodes['#view'].innerHTML;
+ vm.runInContext('render();render();render()',context);
+ assert.equal(nodes['#view'].innerHTML,editingHtml,'polling must keep the focused input node');
+ context.document.activeElement=null;delete nodes['#view'].contains;
+ vm.runInContext("page='overview';render();page='requests';render()",context);
+ assert(nodes['#view'].innerHTML.includes('value="Con nhớ lưu bài &lt;nhé&gt; &amp; nghỉ"'),'navigation must restore the escaped draft');
+ assert(!vm.runInContext("requestMarkup([{...fixture.requests[0],id:'other-request'}])",context).includes('Con nhớ lưu bài'),'drafts must belong to their request');
  vm.runInContext("auditData={items:[{id:1,action:'family_policy',name:'<img src=x>',detail:'<script>bad</script>',at:1}],total:25,offset:0,limit:20};page='audit';render()",context);assert(!nodes['#view'].innerHTML.includes('<script>bad'));assert(nodes['#view'].innerHTML.includes('25 sự kiện'));
  const row=(days,start,end,full=false)=>({querySelectorAll:()=>days.map(day=>({dataset:{day:String(day)}})),querySelector:selector=>selector==='[data-all-day]'?{checked:full}:{value:selector==='[data-start]'?start:end}});
  context.container={querySelectorAll:()=>[row([5],'22:00','01:00'),row([0],'18:00','00:00'),row([6],'00:00','00:00',true)]};

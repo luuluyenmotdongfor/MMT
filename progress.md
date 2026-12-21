@@ -1,14 +1,14 @@
-# Progress — Trạng thái sau khi sửa toàn bộ lỗi mã nguồn
+# Progress — Trạng thái sau khi hợp nhất mã nguồn, tài liệu và video demo
 
-Toàn bộ các lỗi mã nguồn (Mục 1 và Mục 2 trước đây) đã được sửa xong và kiểm chứng bằng `.\.venv\Scripts\python.exe scripts\verify.py` (**170 unit tests PASS, skipped=2 + Node UI DOM-stub PASS + 7/7 bộ tích hợp 49 nhóm PASS** trên dữ liệu tạm/mô phỏng).
+- Mã nguồn nhánh `fix/ogk-bugs` đã hợp nhất đầy đủ các bản vá bảo mật, khôi phục đồng hồ, xác minh chữ ký số tiến trình, giới hạn tần suất API và quản lý vòng đời Windows Service từ `feat/ogk-lab-handover` (`25a9649`).
+- Bộ kiểm thử tự động `.\.venv\Scripts\python.exe scripts\verify.py` trên Python 3.12.10: **180 unit tests PASS (`skipped=2`) + Node UI DOM-stub PASS + 7/7 bộ tích hợp (49 nhóm) PASS** trên cơ sở dữ liệu tạm/mô phỏng (log tại `docs/evidence/verification.txt`).
+- Video demo thực tế trên Windows 11 có thuyết minh tiếng Việt đã được cập nhật tại `demo/video.mp4`.
+- Đã đồng bộ `docs/PRIVACY.md`, `docs/CLIENT_SERVER.md`, `docs/AI_USAGE.md` và đường dẫn tệp mã nguồn trong `docs/BaoCao.docx`.
 
 ---
 
-## Việc duy nhất còn lại: chạy thử trên Windows thật trước khi quay video demo
+## Các mục còn lại trước khi đóng gói nộp môn
 
-- [ ] Cài lại Windows Service `OGKAgent` bằng bản mã nguồn mới nhất (`.\.venv\Scripts\python.exe scripts\manage_service.py install` bằng PowerShell quyền Administrator) để cập nhật code mới vào `C:\Program Files\OGK-Agent` (ẩn cửa sổ cmd đen, hiển thị tooltip thời gian còn lại + menu **Xin thêm giờ** trên Tray).
-- [ ] Chạy thử thực tế trên Windows các cảnh sẽ đưa vào video:
-  - Khóa màn hình khi hết quota (nhớ bật **Khóa tự động** trong mục **Điều khiển** nếu muốn khóa thật), khi ngoài lịch 7×48 (`<= 5s`) và lệnh khẩn qua WebSocket.
-  - Chặn & đóng 1 ứng dụng thật theo SHA-256 kèm popup giải thích.
-  - Chặn tên miền qua DNS `127.0.0.1:53` trên trình duyệt thật kèm popup giải thích + nút **Em nghĩ trang này bị chặn nhầm**.
-  - Kiểm tra màn hình con (**Hôm nay em đã dùng gì** có hình minh họa + nhật ký đổi luật tiếng Việt không bị tự đóng) và giao diện phụ huynh trên trình duyệt điện thoại / khung mobile.
+- [x] Điền Họ tên, MSSV, phần việc và mức độ đóng góp (`100%`, chia đều 1/3 khối lượng nhóm) của 3 thành viên vào Chương 19 `docs/BaoCao.docx` và bảng xác nhận trong `docs/AI_USAGE.md`.
+- [ ] Bổ sung thực nghiệm Windows thật / LAN thật cho phụ lục mạng `docs/BaoCaoKyThuatMang.pdf` (M1 Wireshark loopback thật, M3 7 ca thử vượt rào, M4/M5 với `OGKAgent` Service & LAN, ảnh chụp điện thoại thật `:8443` và sai số bộ đếm 1 giờ).
+- [ ] Xóa tệp nháp `progress.md` (nếu không muốn giữ trong bản nộp), commit các thay đổi và đóng gói ZIP bàn giao ngoài Git.

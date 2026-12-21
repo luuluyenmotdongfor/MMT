@@ -22,9 +22,10 @@ def cleanup(database, role, now=None):
             "audit_logs": "timestamp",
             "exception_actions": "created",
             "pair_codes": "expires",
+            "clock_alert_receipts": "received",
         }
         if role == "server"
-        else {"activity_events": "at", "local_commands": "updated"}
+        else {"activity_events": "at", "local_commands": "updated", "clock_alert_outbox": "ts"}
     )
     with database.connect(write=True) as connection:
         tables = {

@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS activity_events (
 CREATE TABLE IF NOT EXISTS event_outbox (
     idempotency_key TEXT PRIMARY KEY, payload TEXT NOT NULL, created REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS clock_alert_outbox (
+    id TEXT PRIMARY KEY, ts REAL NOT NULL
+);
 """
 
 
@@ -496,8 +499,12 @@ class Agent:
                 with self.db.connect(write=True) as connection:
                     connection.execute('INSERT INTO activity_events(at,state) VALUES(?,?)',
                                        (self.trusted_clock.now(), 'clock_anomaly'))
+                    connection.execute('INSERT INTO clock_alert_outbox VALUES(?,?)',
+                                       (str(uuid4()), self.trusted_clock.now()))
                     self.put(connection, 'clock_anomaly_pending', True)
                 self.clock_alerted = True
+            elif not self.trusted_clock.suspect():
+                self.clock_alerted = False
             sample = self.activity.sample()
             elapsed, reason = self.activity_clock.advance(sample, day)
             self.idle_seconds, self.activity_error = sample.idle_seconds, sample.error
@@ -609,7 +616,7 @@ class Agent:
         """Wipe pending uploads and measurements before confirming remote erasure."""
         with self.lock, self.db.connect(write=True) as c:
             identity=self.get(c,'identity',{})
-            for table in ('usage','outbox','activity_events','event_outbox',
+            for table in ('usage','outbox','activity_events','event_outbox','clock_alert_outbox',
                           'application_usage','applications','local_commands'):
                 if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
                     c.execute(f'DELETE FROM {table}')
@@ -767,6 +774,10 @@ class Agent:
                         "SELECT * FROM outbox WHERE status='queued'"
                     )
                 ]
+                clock_alerts = [
+                    {'id': row['id'], 'ts': datetime.fromtimestamp(row['ts'], timezone.utc).isoformat()}
+                    for row in connection.execute('SELECT id,ts FROM clock_alert_outbox ORDER BY ts LIMIT 100')
+                ]
             try:
                 identity = self.access_identity()
                 queue_error = ""
@@ -795,6 +806,7 @@ class Agent:
                     "/api/agent/heartbeat",
                     {
                         "usage": usage,
+                        "clock_alerts": clock_alerts,
                         "activity_state": state["activity_state"],
                         "idle_seconds": int(state["idle_seconds"])
                         if state["idle_seconds"] is not None
@@ -829,6 +841,8 @@ class Agent:
                 approved = 0
                 policy_grant = False
                 with self.lock, self.db.connect(write=True) as connection:
+                    connection.executemany('DELETE FROM clock_alert_outbox WHERE id=?',
+                                           [(key,) for key in result.get('clock_alert_receipts', [])])
                     if 'child_report' in result:
                         self.put(connection,'report_cache',result['child_report'])
                     if 'child_audit' in result:

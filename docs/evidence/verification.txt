@@ -1,5 +1,6 @@
-Ran 164 tests in 108.054s
+Ran 180 tests in 111.298s
 OK (skipped=2)
+PASS all parent/child pages render, script order, HTML IDs, escaping, app-report groups and schedule editor with DOM stubs (not browser/layout tests).
 M2 integration passed (11 groups).
 0.3 HTTP checks passed (3 groups; Windows input was simulated).
 0.4 HTTP checks passed (6 groups; no native Windows action was executed).

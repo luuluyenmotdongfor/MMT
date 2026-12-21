@@ -33,14 +33,20 @@ class TrustedClock:
             return False
         mono, wall = time.monotonic(), time.time()
         old_boot = self.anchor.get('boot')
+        legacy = 'wall' not in self.anchor or 'boot' not in self.anchor
         rebooted = mono < self.anchor['mono'] or (old_boot and self.boot and old_boot != self.boot)
-        if not rebooted:
+        if not rebooted and not legacy:
             return False
         # Monotonic epochs cannot be subtracted across boots. Use the wall-time
         # delta only here, bounded below by uptime since the new boot.
-        elapsed = max(mono, wall - self.anchor.get('wall', self.anchor['server']))
+        if legacy:
+            # Old caches do not identify a boot. Count both the possible uptime
+            # delta and wall elapsed time, then persist the migrated anchor once.
+            elapsed = max(0, mono-self.anchor['mono'], wall-self.anchor['server'])
+        else:
+            elapsed = max(mono, wall-self.anchor['wall'])
         self.anchor = {'server': self.anchor['server'] + elapsed, 'mono': mono,
-                       'wall': wall, 'boot': self.boot}
+                       'wall': wall, 'boot': self.boot, 'estimated': True}
         return True
 
     def local_datetime(self):
@@ -68,6 +74,8 @@ class TrustedClock:
         wall = time.time() if wall is None else wall
         mono = time.monotonic() if mono is None else mono
         server = datetime.fromisoformat(str(server_time).replace('Z', '+00:00')).timestamp()
-        previous = self.now(wall, mono) if self.anchor else server
+        # An offline boot estimate can inherit an incorrect wall clock. Replace
+        # that estimate with authenticated server time on the next heartbeat.
+        previous = self.now(wall, mono) if self.anchor and not self.anchor.get('estimated') else server
         self.anchor = {'server': max(server, previous), 'mono': mono, 'wall': wall, 'boot': self.boot}
         return self.anchor

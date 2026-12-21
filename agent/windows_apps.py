@@ -8,6 +8,7 @@ import ntpath
 import os
 from pathlib import Path
 import sys
+from uuid import UUID
 
 import psutil
 
@@ -18,6 +19,37 @@ PROTECTED_NAMES = {
     "msedgewebview2.exe", "csrss.exe", "lsass.exe", "winlogon.exe", "wininit.exe", "services.exe",
     "svchost.exe", "smss.exe", "dwm.exe", "sihost.exe", "fontdrvhost.exe", "securityhealthservice.exe",
 }
+
+
+def verified_signature(path):
+    """Verify the embedded Authenticode signature using the local Windows cache."""
+    from ctypes import wintypes as W
+
+    class FileInfo(C.Structure):
+        _fields_ = [('size', W.DWORD), ('path', W.LPCWSTR),
+                    ('file', W.HANDLE), ('subject', C.c_void_p)]
+
+    class TrustData(C.Structure):
+        _fields_ = [('size', W.DWORD), ('policy', C.c_void_p), ('sip', C.c_void_p),
+                    ('ui', W.DWORD), ('revocation', W.DWORD), ('choice', W.DWORD),
+                    ('file', C.POINTER(FileInfo)), ('action', W.DWORD),
+                    ('state', W.HANDLE), ('url', W.LPCWSTR), ('flags', W.DWORD),
+                    ('context', W.DWORD), ('settings', C.c_void_p)]
+
+    info = FileInfo(size=C.sizeof(FileInfo), path=str(path))
+    # WTD_UI_NONE, WTD_CHOICE_FILE, WTD_STATEACTION_VERIFY. Verification uses
+    # WTD_CACHE_ONLY_URL_RETRIEVAL | WTD_REVOCATION_CHECK_NONE for offline use.
+    data = TrustData(size=C.sizeof(TrustData), ui=2, choice=1,
+                     file=C.pointer(info), action=1, flags=0x1000 | 0x10)
+    action = C.create_string_buffer(UUID('00AAC56B-CD44-11D0-8CC2-00C04FC295EE').bytes_le)
+    verify = C.WinDLL('wintrust').WinVerifyTrust
+    verify.argtypes = [W.HWND, C.c_void_p, C.POINTER(TrustData)]
+    verify.restype = W.LONG
+    try:
+        return verify(W.HWND(-1), action, C.byref(data)) == 0
+    finally:
+        data.action = 2  # Release verification state even after a failed check.
+        verify(W.HWND(-1), action, C.byref(data))
 
 
 class FileHashes:
@@ -48,6 +80,7 @@ class WindowsApplications:
     def __init__(self):
         self.hashes, self.observed = FileHashes(), {}
         self.original_names = {}
+        self.signed_images = {}
         self.known_name = None
         self.supported = sys.platform == "win32"
         self.initialization_error = ""
@@ -115,16 +148,22 @@ class WindowsApplications:
         name = ntpath.basename(path).lower()
         if pid in self.protected_pids or digest == self.self_hash:
             return "Giữ Windows, agent, công cụ làm bài và trình duyệt dashboard hoạt động."
-        if ntpath.normcase(path).startswith(self.windows_dir) and name not in ("notepad.exe", "mspaint.exe"):
+        system_roots = tuple(self.windows_dir + folder + '\\' for folder in
+                             ('system32', 'syswow64', 'winsxs', 'servicing', 'systemapps'))
+        system_path = ntpath.normcase(path)
+        if (system_path.startswith(system_roots) or ntpath.dirname(system_path)+'\\' == self.windows_dir) and name not in ("notepad.exe", "mspaint.exe"):
             return "Thành phần trong thư mục Windows được bảo vệ."
         if name in PROTECTED_NAMES:
             original = self.original_name(path, digest)
-            # Tool distributions can use a different internal name. Keep their
-            # exemption unless the same hash was seen under that original name.
-            identified_other = (original and original not in PROTECTED_NAMES and self.known_name
-                                and self.known_name(digest) == original)
-            if not identified_other:
-                return "Giữ công cụ hệ thống, học tập và trình duyệt hoạt động."
+            if original in PROTECTED_NAMES:
+                if digest not in self.signed_images:
+                    if len(self.signed_images) >= 200:
+                        self.signed_images.clear()
+                    self.signed_images[digest] = verified_signature(path)
+                if self.signed_images[digest]:
+                    if self.hashes.digest(path, refresh=True) != digest:
+                        raise OSError('File chạy thay đổi trong lúc xác minh danh tính.')
+                    return "Giữ công cụ hệ thống, học tập và trình duyệt đã xác minh hoạt động."
         return ""
 
     def record(self, proc):

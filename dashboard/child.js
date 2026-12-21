@@ -1,5 +1,5 @@
 "use strict";
-let childState, loading=false, lastAuditJson="", lastAppsJson="";
+let childState, loading=false, uninstalling=false, lastAuditJson="", lastAppsJson="";
 function renderChildAppCard(a){
   return `<article class="request"><div class="row wrap"><strong>${escapeHtml(a.rule?.label||a.name)}</strong><span class="badge">${duration(a.used_seconds)} hôm nay</span></div><p class="small-text">${escapeHtml(a.granted?"Phụ huynh đang cho phép tạm thời":a.restriction||"Được dùng theo quy tắc hiện tại")}</p><p class="muted small-text">${escapeHtml(scheduleText(a.rule?.enabled?a.rule.schedule:null))}${a.rule?.enabled&&a.rule.daily_minutes?` · ${a.rule.daily_minutes} phút/ngày`:""}</p></article>`;
 }
@@ -79,4 +79,30 @@ $("#request-kind").addEventListener("change",()=>{const app=$("#request-kind").v
 $("#acknowledge").addEventListener("click",async()=>{try{await api("/api/transparency","POST",{acknowledged:!childState.transparency?.acknowledged});await refreshChild();toast("Đã ghi nhận. Phụ huynh nhận ở lần đồng bộ tiếp theo.");}catch(e){toast(e.message);}});
 refreshChild();setInterval(refreshChild,1000);
 
-$("#uninstall-form").addEventListener("submit",async event=>{event.preventDefault();const password=$("#uninstall-password").value;try{await api("/api/uninstall/authorize","POST",{password});toast("Đã xác thực. Phụ huynh chạy scripts/uninstall_authorized.py bằng Administrator trong 10 phút.");await refreshChild();}catch(e){toast(e.message);}finally{$("#uninstall-password").value="";}});
+$("#uninstall-form").addEventListener("submit",async event=>{
+  event.preventDefault();
+  if(uninstalling)return;
+  const button=event.submitter||event.target.querySelector('button[type="submit"]');
+  const status=$("#uninstall-status");
+  const password=$("#uninstall-password").value;
+  if(password.length<10||password.length>128){
+    status.className="form-error";
+    status.textContent="Nhập mật khẩu phụ huynh từ 10 đến 128 ký tự.";
+    return;
+  }
+  uninstalling=true;button.disabled=true;
+  status.className="muted small-text";
+  status.textContent="Đang xác thực với phụ huynh…";
+  try{
+    await api("/api/uninstall/authorize","POST",{password});
+    status.className="form-success";
+    status.textContent="Đã xác thực. Phụ huynh chạy scripts/uninstall_authorized.py bằng quyền Administrator trong 10 phút để hoàn tất gỡ cài đặt.";
+    await refreshChild();
+  }catch(error){
+    status.className="form-error";
+    status.textContent=error.message;
+  }finally{
+    $("#uninstall-password").value="";
+    uninstalling=false;button.disabled=false;
+  }
+});

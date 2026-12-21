@@ -1,5 +1,8 @@
 "use strict";
 const lockIds = {};
+const feedbackDrafts = new Map();
+const pendingDecisions = new Set();
+let renderedPage = "";
 let reportSummary=null, reportChild="";
 function reportQuery() {
   return `measurement_mode=${reportMode}${reportChild ? "&child_id="+encodeURIComponent(reportChild) : ""}`;
@@ -12,7 +15,7 @@ async function loadReport() {
 let sessionInfo, overview, page = "overview", reportMode = "windows", policyDevice = "", refreshing = false;
 function requestMarkup(items, actions = true) {
   if (!items.length) return '<p class="muted" style="margin:10px 0">Chưa có yêu cầu. Con có thể gửi từ trang của mình.</p>';
-  return items.map(r => `<article class="request"><div class="row request-row"><div><h3>${r.kind==="app"?`Xin mở ${escapeHtml(overview?.applications?.find(a=>a.device_id===r.device_id&&a.app_id===r.app_id)?.rule?.label||overview?.applications?.find(a=>a.device_id===r.device_id&&a.app_id===r.app_id)?.name||"ứng dụng")} trong ${r.minutes} phút`:r.kind==="web"?"Báo trang bị chặn nhầm":`Xin thêm ${r.minutes} phút dùng máy`}</h3><span class="muted small-text">${escapeHtml(r.name)} · ${escapeHtml(r.day)}</span><p>“${escapeHtml(r.reason)}”</p>${r.status==="pending"?`<label>Phản hồi gửi cho con<input data-feedback maxlength="500" placeholder="Viết lời nhắn cho con"></label>`:r.feedback?`<p>Phản hồi: ${escapeHtml(r.feedback)}</p>`:""}</div><div class="request-actions">${actions && r.status === "pending" ? `<button class="small" data-decision="${r.id}" data-approve="true">Duyệt</button><button class="ghost small" data-decision="${r.id}" data-approve="false">Từ chối</button>` : statusBadge(r.status)}</div></div></article>`).join("");
+  return items.map(r => `<article class="request"><div class="row request-row"><div><h3>${r.kind==="app"?`Xin mở ${escapeHtml(overview?.applications?.find(a=>a.device_id===r.device_id&&a.app_id===r.app_id)?.rule?.label||overview?.applications?.find(a=>a.device_id===r.device_id&&a.app_id===r.app_id)?.name||"ứng dụng")} trong ${r.minutes} phút`:r.kind==="web"?"Báo trang bị chặn nhầm":`Xin thêm ${r.minutes} phút dùng máy`}</h3><span class="muted small-text">${escapeHtml(r.name)} · ${escapeHtml(r.day)}</span><p>“${escapeHtml(r.reason)}”</p>${r.status==="pending"?`<label>Phản hồi gửi cho con<input data-feedback="${escapeHtml(r.id)}" value="${escapeHtml(feedbackDrafts.get(r.id)??"")}" maxlength="500" placeholder="Viết lời nhắn cho con"></label>`:r.feedback?`<p>Phản hồi: ${escapeHtml(r.feedback)}</p>`:""}</div><div class="request-actions">${actions && r.status === "pending" ? `<button class="small" data-decision="${r.id}" data-approve="true" ${pendingDecisions.has(r.id)?"disabled":""}>Duyệt</button><button class="ghost small" data-decision="${r.id}" data-approve="false" ${pendingDecisions.has(r.id)?"disabled":""}>Từ chối</button>` : statusBadge(r.status)}</div></div></article>`).join("");
 }
 function render() {
   if (!overview || (sessionInfo?.role && sessionInfo.role !== "parent")) return;
@@ -20,6 +23,11 @@ function render() {
   const pending = requests.filter(r => r.status === "pending");
   $("#request-count").textContent = pending.length;
   document.querySelectorAll("[data-page]").forEach(b => b.classList.toggle("selected", b.dataset.page === page));
+  const editing = document.activeElement;
+  const editingId = editing?.dataset?.feedback;
+  if (renderedPage === page && editingId && $("#view").contains?.(editing)
+      && requests.some(r => r.id === editingId && r.status === "pending")) return;
+  renderedPage = page;
   if (page === "overview") {
     $("#view").innerHTML = `<section class="heading row"><div><div class="eyebrow">Mỗi ngày, một chút cân bằng</div><h1>Hôm nay của gia đình</h1><p>Theo dõi thời gian và đồng hành cùng con.</p></div><button data-add>＋ Thêm thiết bị</button></section>
     <div class="note">Thiết bị Windows tự ghi nhận hoạt động. Số liệu demo được ghi nhãn riêng. Có thể bật nhắc và khóa Windows trong mục Điều khiển. Đặt quy tắc riêng trong Ứng dụng & Lịch. Lọc tên miền qua proxy được cấu hình trong mục Lọc web.</div>
@@ -82,6 +90,7 @@ async function showChildReport(mode) {
 
 async function loadSession() {
   try {
+    feedbackDrafts.clear(); pendingDecisions.clear(); renderedPage="";
     overview=null; auditData=null; reportSummary=null; reportChild=""; reportMode="windows"; $("#view").innerHTML="";
     sessionInfo = await api("/api/session"); csrf=sessionInfo.csrf || "";
     document.querySelectorAll("[data-page]").forEach(b=>{b.hidden=sessionInfo.role!=="parent";});
@@ -115,6 +124,10 @@ document.addEventListener("change", async event => {
     await changeReport();
   }
 });
+document.addEventListener("input", event => {
+  const requestId = event.target.dataset?.feedback;
+  if (requestId) feedbackDrafts.set(requestId, event.target.value);
+});
 document.addEventListener("click", async event => {
   const target=event.target.closest("button"); if(!target)return;
   if(target.hasAttribute("data-close"))target.closest("dialog").close();
@@ -128,7 +141,26 @@ document.addEventListener("click", async event => {
   if(target.dataset.urgent){target.disabled=true;const action=target.dataset.urgentAction,key=target.dataset.urgent+':'+action;lockIds[key]||=crypto.randomUUID();try{await api(`/api/parent/devices/${target.dataset.urgent}/urgent`,"POST",{id:lockIds[key],action});delete lockIds[key];toast("Đã gửi lệnh khẩn qua WebSocket. Chờ thiết bị xác nhận.");await refresh();}catch(e){toast(e.message);}finally{target.disabled=false;}}
   if(target.dataset.auto){target.disabled=true;try{await api(`/api/parent/devices/${target.dataset.auto}/control-policy`,"PUT",{lock_on_limit:target.dataset.enabled==="true"});toast("Đã lưu; agent sẽ báo khi đã nhận chính sách.");await refresh();}catch(e){toast(e.message);}finally{target.disabled=false;}}
   if(target.dataset.cancelLock){target.disabled=true;try{await api(`/api/parent/commands/${target.dataset.cancelLock}/cancel`,"POST",{});toast("Đang gửi yêu cầu hủy; chờ agent xác nhận.");await refresh();}catch(e){toast(e.message);}finally{target.disabled=false;}}
-  if(target.dataset.decision){target.disabled=true;try{await api(`/api/parent/requests/${target.dataset.decision}/decision`,"POST",{approved:target.dataset.approve==="true",feedback:target.closest(".request").querySelector("[data-feedback]")?.value||""});toast(target.dataset.approve==="true"?"Đã duyệt yêu cầu của con.":"Đã từ chối yêu cầu.");await refresh();}catch(e){toast(e.message);}finally{target.disabled=false;}}
+  if(target.dataset.decision){
+    const id=target.dataset.decision;
+    if(pendingDecisions.has(id))return;
+    const input=target.closest(".request").querySelector("[data-feedback]");
+    const feedback=input?.value??feedbackDrafts.get(id)??"";
+    feedbackDrafts.set(id,feedback);
+    pendingDecisions.add(id);
+    target.closest(".request").querySelectorAll("[data-decision]").forEach(button=>{button.disabled=true;});
+    try{
+      await api(`/api/parent/requests/${id}/decision`,"POST",{approved:target.dataset.approve==="true",feedback});
+      feedbackDrafts.delete(id);
+      toast(target.dataset.approve==="true"?"Đã duyệt yêu cầu của con.":"Đã từ chối yêu cầu.");
+      await refresh(true);
+    }catch(error){toast(error.message);}
+    finally{
+      pendingDecisions.delete(id);
+      target.closest(".request")?.querySelectorAll("[data-decision]").forEach(button=>{button.disabled=false;});
+      render();
+    }
+  }
 });
 $("#pair-form").addEventListener("submit",async event=>{event.preventDefault();const button=event.submitter;button.disabled=true;try{let childId=$("#pair-child").value;if(!childId){const child=await api("/api/parent/children","POST",{name:$("#pair-child-name").value,age_band:$("#pair-age").value});childId=child.id;}
 const result=await api("/api/parent/pair-codes","POST",{name:$("#device-name").value,child_id:childId,target_device_id:$("#pair-target").value||null,parent_acknowledged:$("#parent-consent").checked,notice_version:"ogk-2.1"});$("#pair-code").textContent=result.code;$("#pair-form").hidden=true;$("#pair-result").hidden=false;}catch(e){$("#pair-error").textContent=e.message;}finally{button.disabled=false;}});

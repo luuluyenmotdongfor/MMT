@@ -11,9 +11,10 @@ import asyncio
 import sqlite3
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket
+from fastapi.responses import JSONResponse
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from shared.common import ROOT, digest, today
@@ -88,7 +89,18 @@ async def browser_headers(request, call_next):
                 ctx.update(actor=dev["id"], role="device", owner_id=dev["owner_id"])
     context_token = audit_context.set(ctx)
     try:
-        response = await call_next(request)
+        if request.url.path.startswith('/api/'):
+            actor = ctx['actor'] if ctx['role'] != 'anonymous' else request.client.host
+            group = 'reports' if request.url.path.startswith('/api/reports/') else ctx['role']
+            try:
+                limiter.check((group, actor), maximum=120 if group in ('reports', 'anonymous') else 600)
+            except HTTPException as error:
+                response = JSONResponse({'detail': error.detail}, status_code=error.status_code,
+                                        headers={'Retry-After': '60'})
+            else:
+                response = await call_next(request)
+        else:
+            response = await call_next(request)
     finally:
         audit_context.reset(context_token)
     response.headers["Cache-Control"] = "no-store"
@@ -204,9 +216,15 @@ class AppUsage(Usage):
     app_id: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+class ClockAlert(Body):
+    id: UUID
+    ts: AwareDatetime
+
+
 class Heartbeat(Body):
     policy_version: int | None = Field(default=None, ge=0, strict=True)
     client_time: datetime | None = None
+    clock_alerts: list[ClockAlert] = Field(default_factory=list, max_length=100)
     clock_anomaly: bool = Field(default=False, strict=True)
     usage: list[Usage] = Field(default_factory=list, max_length=90)
     activity_state: Literal[
@@ -658,6 +676,20 @@ def heartbeat(body: Heartbeat, request: Request, agent=Depends(device)):
         raise HTTPException(409, "Hồ sơ demo không gửi dữ liệu ứng dụng Windows.")
     with db(request).connect(write=True) as connection:
         require_ack(connection, agent['id'])
+        clock_receipts = []
+        for alert in body.clock_alerts:
+            detected = alert.ts.timestamp()
+            known = connection.execute('SELECT ts FROM clock_alert_receipts WHERE device_id=? AND id=?',
+                                       (agent['id'], str(alert.id))).fetchone()
+            if known and known['ts'] != detected:
+                raise HTTPException(409, 'Mã cảnh báo đồng hồ đã được sử dụng.')
+            if not known:
+                connection.execute('INSERT INTO clock_alert_receipts VALUES(?,?,?,?)',
+                                   (agent['id'], str(alert.id), detected, time.time()))
+                control.audit(connection, agent['id'], 'clock_anomaly',
+                              actor=agent['id'], role='device',
+                              old_value=None, new_value={'detected_at': alert.ts.astimezone(timezone.utc).isoformat()})
+            clock_receipts.append(str(alert.id))
         expire_requests(connection)
         apps.ingest(connection, agent["id"], body.applications, body.app_usage)
         if body.transparency is not None:
@@ -699,9 +731,10 @@ def heartbeat(body: Heartbeat, request: Request, agent=Depends(device)):
         drift_seconds = round(body.client_time.timestamp() - now_ts) if body.client_time is not None else 0
         clock_tampered = bool(body.clock_anomaly or (body.client_time is not None and abs(drift_seconds) > 30))
         control_status = body.control_status
-        if clock_tampered:
+        if clock_tampered or body.clock_alerts:
             if "lệch giờ" not in control_status.lower():
                 control_status = ("Đồng hồ máy lệch giờ đã xác thực. " + control_status)[:180]
+        if clock_tampered and not body.clock_alerts:
             last_clock = connection.execute(
                 "SELECT timestamp FROM audit_logs WHERE device_id=? AND action='clock_tampered' ORDER BY id DESC LIMIT 1",
                 (agent["id"],),
@@ -756,6 +789,7 @@ def heartbeat(body: Heartbeat, request: Request, agent=Depends(device)):
             **({'policy': policy_snapshot(connection,agent['id'],agent['owner_id'])} if body.policy_version is None else {}),
             'policy_version': latest,
             'used_seconds': used_row[0] if used_row else 0,
+            'clock_alert_receipts': clock_receipts,
             "requests": requests,
             "commands": control.for_device(connection, agent["id"]),
             "server_time": datetime.now(timezone.utc),

@@ -153,6 +153,24 @@ class AppTests(unittest.TestCase):
 
 
 class HashAndNativeGuardTests(unittest.TestCase):
+    def test_tool_exemption_requires_signed_executable_identity(self):
+        provider=WindowsApplications.__new__(WindowsApplications)
+        provider.protected_pids={1}
+        provider.self_hash='agent-hash'
+        provider.windows_dir='c:\\windows\\'
+        provider.signed_images={}
+        provider.hashes=type('Hashes',(),{'digest':lambda self,*args,**kwargs:APP_ID})()
+        for original, signed, expected in ((None,False,False),('game.exe',True,False),
+                                            ('chrome.exe',False,False),('chrome.exe',True,True)):
+            provider.signed_images.clear()
+            with self.subTest(original=original,signed=signed), \
+                 patch.object(provider,'original_name',return_value=original), \
+                 patch('agent.windows_apps.verified_signature',return_value=signed):
+                self.assertEqual(bool(provider.protection(99,r'C:\Apps\\chrome.exe',APP_ID)),expected)
+        self.assertTrue(provider.protection(1,r'C:\Apps\\custom.exe',APP_ID))
+        self.assertTrue(provider.protection(99,r'C:\Windows\System32\svchost.exe',APP_ID))
+        self.assertFalse(provider.protection(99,r'C:\Windows\Temp\fixture.exe',APP_ID))
+
     def test_rename_retains_hash_and_file_change_invalidates_cache(self):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/"original.exe";path.write_bytes(b"version one")

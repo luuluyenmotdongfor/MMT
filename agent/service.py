@@ -33,7 +33,7 @@ def spawn_tray(session_id, port, token):
                    OGK_IPC_SESSION=str(session_id), PYTHONUTF8='1')
         startup = win32process.STARTUPINFO()
         startup.lpDesktop = r'winsta0\default'
-        python = str(ROOT / '.venv' / 'Scripts' / 'python.exe')
+        python = str(ROOT / '.venv' / 'Scripts' / 'pythonw.exe')
         if not Path(python).is_file():
             raise FileNotFoundError(python)
         process, thread, pid, _ = win32process.CreateProcessAsUser(

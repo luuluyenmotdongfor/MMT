@@ -9,6 +9,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import threading
 import time
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
@@ -18,6 +19,86 @@ import webbrowser
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+
+
+class WindowsServiceSession:
+    """Stop the demo service on normal exit and Windows console-close events."""
+
+    def __init__(self):
+        import win32api
+        import win32service
+        import pywintypes
+
+        self.api = win32api
+        self.scm = win32service
+        self.error = pywintypes.error
+        self.lock = threading.RLock()
+        self.active = False
+        self.closing = False
+        self.handle = None
+        self.handler = self.console_event
+        self.registered = False
+
+    def start(self):
+        manager = self.scm.OpenSCManager(None, None, self.scm.SC_MANAGER_CONNECT)
+        try:
+            self.handle = self.scm.OpenService(
+                manager, 'OGKAgent', self.scm.SERVICE_START
+                | self.scm.SERVICE_STOP | self.scm.SERVICE_QUERY_STATUS)
+        finally:
+            self.scm.CloseServiceHandle(manager)
+        self.api.SetConsoleCtrlHandler(self.handler, True)
+        self.registered = True
+        with self.lock:
+            if self.closing:
+                raise RuntimeError('Demo console is closing.')
+            self.active = True
+            try:
+                self.scm.StartService(self.handle, None)
+            except self.error as error:
+                if error.winerror != 1056:  # Already running.
+                    self.active = False
+                    raise
+
+    def stop(self, timeout=10):
+        with self.lock:
+            self.closing = True
+            if not self.active:
+                return
+            status = self.scm.QueryServiceStatus(self.handle)[1]
+            if status not in (self.scm.SERVICE_STOPPED, self.scm.SERVICE_STOP_PENDING):
+                try:
+                    self.scm.ControlService(self.handle, self.scm.SERVICE_CONTROL_STOP)
+                except self.error as error:
+                    if error.winerror != 1062:  # Already stopped.
+                        raise
+            deadline = time.monotonic() + timeout
+            while self.scm.QueryServiceStatus(self.handle)[1] != self.scm.SERVICE_STOPPED:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError('Timed out waiting for OGKAgent to stop.')
+                time.sleep(.1)
+            self.active = False
+
+    def console_event(self, event):
+        if event not in (2, 5, 6):  # Close, logoff, shutdown. Python handles Ctrl+C.
+            return False
+        try:
+            self.stop(timeout=4)
+        except (self.error, RuntimeError):
+            pass  # The stop request has been sent before Windows ends the process.
+        return True
+
+    def close(self):
+        try:
+            self.stop()
+        finally:
+            if self.registered:
+                self.api.SetConsoleCtrlHandler(self.handler, False)
+                self.registered = False
+            with self.lock:
+                if self.handle is not None:
+                    self.scm.CloseServiceHandle(self.handle)
+                    self.handle = None
 
 
 def ready(url, process, context=None):
@@ -65,6 +146,7 @@ def main():
             print('Install LocalSystem service first: .\\.venv\\Scripts\\python.exe scripts\\manage_service.py install')
             return 1
     processes = []
+    service_session = None
     try:
         server_port = 8443 if args.lan else 8000
         server_url = f"{'https' if args.lan else 'http'}://127.0.0.1:{server_port}"
@@ -160,10 +242,11 @@ def main():
                 context,
             )
         if args.mode == 'windows':
-            start = subprocess.run(['sc.exe', 'start', 'OGKAgent'], capture_output=True)
-            if start.returncode not in (0, 1056):  # Already running is fine.
-                detail = (start.stderr or start.stdout).decode(errors='replace').strip()
-                raise RuntimeError(f'Cannot start OGKAgent (SCM {start.returncode}): {detail}')
+            service_session = WindowsServiceSession()
+            try:
+                service_session.start()
+            except service_session.error as error:
+                raise RuntimeError(f'Cannot manage OGKAgent. Run the Windows launcher as Administrator. {error}') from error
             for _ in range(100):
                 try:
                     with build_opener(ProxyHandler({})).open('http://127.0.0.1:8765/api/state', timeout=.5):
@@ -187,7 +270,8 @@ def main():
                 flush=True,
             )
         print(
-            "Keep this window open. Press Ctrl+C to stop the launcher.\n", flush=True
+            "Keep this window open. Press Ctrl+C to stop the demo"
+            + (" and OGKAgent service.\n" if service_session else ".\n"), flush=True
         )
         webbrowser.open(parent_url)
         if args.mode != "server":
@@ -204,6 +288,11 @@ def main():
         print(f"Demo failed: {error}", file=sys.stderr)
         return 1
     finally:
+        if service_session:
+            try:
+                service_session.close()
+            except (OSError, RuntimeError, service_session.error) as error:
+                print(f'Cannot finish stopping OGKAgent: {error}', file=sys.stderr)
         for process in reversed(processes):
             if process.poll() is None:
                 if sys.platform == "win32":

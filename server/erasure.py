@@ -21,7 +21,7 @@ def erase_child(c, child_id, owner_id):
         c.execute('DELETE FROM events WHERE device_id=?', (did,))
         for table in ('application_usage','app_grants','application_rules','exception_actions',
                       'requests','commands','allowances','usage','control_audit','audit_events',
-                      'pair_codes','consent_receipts','audit_logs'):
+                      'pair_codes','consent_receipts','audit_logs','clock_alert_receipts'):
             c.execute(f'DELETE FROM {table} WHERE device_id=?', (did,))
         c.execute('DELETE FROM pair_codes WHERE target_device_id=?',(did,))
         c.execute('DELETE FROM applications WHERE device_id=?', (did,))

@@ -61,6 +61,7 @@ const auditNames={
   child_view_created:"Tạo tài khoản xem báo cáo cho con",device_removed:"Gỡ kết nối thiết bị",
   authorized_uninstall:"Gỡ cài đặt có xác nhận phụ huynh",child_data_erased:"Xóa toàn bộ dữ liệu của con",
   token_refreshed:"Gia hạn kết nối thiết bị",agent_enrolled:"Kết nối thiết bị mới",
+  clock_anomaly:"Phát hiện thay đổi đồng hồ máy",
   clock_tampered:"Cảnh báo đồng hồ máy bị lệch giờ",policy_updated:"Cập nhật quy tắc"
 };
 const auditFieldLabels={
@@ -75,7 +76,7 @@ const auditFieldLabels={
   detail:"Chi tiết",drift_seconds:"Độ lệch đồng hồ",break_until:"Tạm dừng đến",
   suspend_day:"Bỏ hạn mức ngày",schedule:"Lịch",matrix:"Lịch tuần 7×48",windows:"Khung giờ",
   categories:"Danh mục lọc web",device_id:"Thiết bị",request_id:"Yêu cầu",command_id:"Lệnh",
-  source:"Nguồn phát hiện"
+  source:"Nguồn phát hiện",detected_at:"Thời điểm phát hiện"
 };
 const webCategoryLabels={education:"Giáo dục",entertainment:"Giải trí",social:"Mạng xã hội",games:"Trò chơi",age_inappropriate:"Chưa phù hợp tuổi",uncategorized:"Chưa phân loại"};
 const webActionLabels={allow:"Cho phép",block:"Chặn",schedule:"Theo lịch"};
@@ -132,6 +133,10 @@ function formatAuditValue(value) {
     if (k === "web_policy") return `${label}: ${summarizeWebPolicy(v)}`;
     if (k === "schedule_policy" || k === "schedule" || k === "limited_schedule") return `${label}: ${summarizeSchedule(v)}`;
     if (k.endsWith("_seconds") && typeof v === "number") return `${label}: ${v < 0 ? "-" : ""}${duration(Math.abs(v))}`;
+    if (k === "detected_at" && typeof v === "string") {
+      const ts = Date.parse(v);
+      return `${label}: ${Number.isFinite(ts) ? new Date(ts).toLocaleString("vi-VN", {timeZone: "Asia/Ho_Chi_Minh"}) : v}`;
+    }
     if (k === "break_until" && typeof v === "number") return `${label}: ${localTime(v)}`;
     if (k === "group_limits" && v && typeof v === "object") {
       const items = Object.entries(v).map(([g, m]) => `${categoryText[g] || g} ${m} phút`);
@@ -219,6 +224,9 @@ function describeAuditSentence(a) {
   if (a.action === "exception_break") return "Bố mẹ đã tạm dừng tính giờ trong 15 phút.";
   if (a.action === "exception_suspend") return "Bố mẹ đã tạm bỏ hạn mức thời lượng trong hôm nay.";
   if (a.action === "exception_resume") return "Bố mẹ đã bật lại việc tính giờ và hạn mức bình thường.";
+  if (a.action === "clock_anomaly") {
+    return "Hệ thống phát hiện đồng hồ trên máy bị thay đổi so với mốc thời gian tin cậy.";
+  }
   if (a.action === "clock_tampered") {
     const drift = Math.abs(Number(newV?.drift_seconds || 0));
     return drift ? `Hệ thống phát hiện đồng hồ máy bị lệch khoảng ${duration(drift)} so với giờ chuẩn.` : "Hệ thống phát hiện đồng hồ máy bị lệch giờ.";

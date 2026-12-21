@@ -37,7 +37,13 @@ flowchart LR
 
 Server mặc định lưu `data/server.sqlite3`. Launcher demo lưu agent ở `data/agent.sqlite3`. Service Windows dùng `%ProgramData%\OGK-Agent\agent-windows.sqlite3`; mã đã cài nằm trong `%ProgramFiles%\OGK-Agent`. Hai chế độ giữ dữ liệu riêng. [Vị trí cache](../agent/local_store.py) · [Cấu hình service](../agent/service_config.py)
 
+Chạy `run_windows.cmd` hoặc `run_lan.cmd` từ PowerShell Administrator. Phiên launcher Windows quản lý cả service `OGKAgent`, kể cả khi service đang chạy trước đó. Ctrl+C hoặc đóng cửa sổ launcher sẽ gửi lệnh dừng service và kết thúc Tray. Khi chạy service độc lập trên máy con, dùng `scripts/manage_service.py start` và `stop`.
+
+Sau khi cập nhật mã và chạy `setup.cmd`, dùng `.\.venv\Scripts\python.exe scripts\manage_service.py update` trong PowerShell Administrator để cập nhật bản cài trong `Program Files`. Lệnh chờ service dừng, chép mã và môi trường, cập nhật đăng ký rồi khởi động lại service với cấu hình kết nối đã lưu.
+
 ## Chạy tách hai máy trong LAN
+
+Server giới hạn API theo tài khoản hoặc thiết bị đã xác thực, tối đa 600 yêu cầu mỗi phút. API báo cáo giới hạn 120 yêu cầu mỗi phút theo tài khoản; API chưa xác thực giới hạn 120 yêu cầu mỗi phút theo IP, bên cạnh giới hạn riêng của đăng nhập và ghép đôi. Khi vượt giới hạn, server trả HTTP 429 và `Retry-After: 60`. Heartbeat và dữ liệu hoạt động tiếp tục nằm trong hàng đợi để thử lại.
 
 **Trên máy server**, chạy `setup.cmd`, thay IP ví dụ bằng IPv4 riêng của máy. Ghi lại giá trị `MMT_SERVER_CERT_SHA256` do lệnh tạo chứng chỉ in ra.
 

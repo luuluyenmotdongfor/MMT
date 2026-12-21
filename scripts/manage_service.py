@@ -103,7 +103,7 @@ def stop_service_if_present(target=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('install', 'uninstall', 'start', 'stop', 'configure'))
+    parser.add_argument('action', choices=('install', 'update', 'uninstall', 'start', 'stop', 'configure'))
     parser.add_argument('--server-url', default='http://127.0.0.1:8000')
     parser.add_argument('--ca')
     parser.add_argument('--pin')
@@ -117,8 +117,11 @@ def main():
     if args.action in ('install', 'configure'):
         from agent.service_config import save_config
         save_config(args.server_url, args.ca, args.pin)
-    if args.action == 'configure':
+    if args.action in ('configure', 'update'):
         stop_service_if_present()
+        if args.action == 'update':
+            target = stage_install()
+            command(str(target / '.venv/Scripts/python.exe'), '-m', 'agent.service', 'update', installed_cwd=target)
         command('sc.exe', 'start', NAME)
     elif args.action == 'install':
         from agent.install_store import installed_root
