@@ -1,0 +1,85 @@
+﻿=== 1. M1: UDP & TCP cong 53 voi Upstream Internet that ===
+--- facebook.com (UDP 53) ---
+id 21585
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+facebook.com. IN A
+;ANSWER
+facebook.com. 12 IN A 57.144.152.1
+;AUTHORITY
+;ADDITIONAL
+
+--- facebook.com (TCP 53) ---
+id 60028
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+facebook.com. IN A
+;ANSWER
+facebook.com. 57 IN A 157.240.13.35
+;AUTHORITY
+;ADDITIONAL
+
+--- www.google.com (SafeSearch CNAME) ---
+id 53438
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+www.google.com. IN A
+;ANSWER
+www.google.com. 30 IN CNAME forcesafesearch.google.com.
+forcesafesearch.google.com. 78876 IN A 216.239.38.120
+;AUTHORITY
+;ADDITIONAL
+
+--- moet.gov.vn (Safety Allowlist) ---
+id 51562
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+moet.gov.vn. IN A
+;ANSWER
+moet.gov.vn. 2804 IN A 117.5.229.196
+;AUTHORITY
+;ADDITIONAL
+
+--- DoH Canary: use-application-dns.net ---
+id 58099
+opcode QUERY
+rcode NXDOMAIN
+flags QR RD RA
+;QUESTION
+use-application-dns.net. IN A
+;ANSWER
+;AUTHORITY
+;ADDITIONAL
+
+--- DoH Endpoint: dns.google ---
+id 2935
+opcode QUERY
+rcode NXDOMAIN
+flags QR RD RA
+;QUESTION
+dns.google. IN A
+;ANSWER
+;AUTHORITY
+;ADDITIONAL
+
+--- DoH Endpoint: cloudflare-dns.com ---
+id 44603
+opcode QUERY
+rcode NXDOMAIN
+flags QR RD RA
+;QUESTION
+cloudflare-dns.com. IN A
+;ANSWER
+;AUTHORITY
+;ADDITIONAL
+
+=== 2. M3: DoT 1.1.1.1:853 TcpTestSucceeded = True ===
+=== 3. M3: DNS Guard warning = DNS card máº¡ng khÃ´ng trá» vá» 127.0.0.1; bá» lá»c cÃ³ thá» bá» bá» qua. ===

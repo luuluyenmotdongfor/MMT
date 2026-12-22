@@ -1,0 +1,211 @@
+﻿metric,sample,value,unit
+CPU rảnh,1,0.0,%
+CPU rảnh,2,0.0,%
+CPU rảnh,3,0.0,%
+CPU rảnh,4,0.0,%
+CPU rảnh,5,0.0,%
+CPU rảnh,6,0.0,%
+CPU rảnh,7,0.0,%
+CPU rảnh,8,0.0,%
+CPU rảnh,9,14.2,%
+CPU rảnh,10,66.5,%
+CPU rảnh,11,0.0,%
+CPU rảnh,12,0.0,%
+CPU rảnh,13,0.0,%
+CPU rảnh,14,0.0,%
+CPU rảnh,15,0.0,%
+CPU rảnh,16,0.0,%
+CPU rảnh,17,0.0,%
+CPU rảnh,18,0.0,%
+CPU rảnh,19,0.0,%
+CPU rảnh,20,43.0,%
+CPU rảnh,21,16.6,%
+CPU rảnh,22,0.0,%
+CPU rảnh,23,0.0,%
+CPU rảnh,24,0.0,%
+CPU rảnh,25,0.0,%
+CPU rảnh,26,0.0,%
+CPU rảnh,27,0.0,%
+CPU rảnh,28,0.0,%
+CPU rảnh,29,0.0,%
+CPU rảnh,30,0.0,%
+RAM rảnh,1,116.2265625,MiB
+RAM rảnh,2,116.2265625,MiB
+RAM rảnh,3,116.2265625,MiB
+RAM rảnh,4,116.2265625,MiB
+RAM rảnh,5,116.2265625,MiB
+RAM rảnh,6,116.2265625,MiB
+RAM rảnh,7,116.2265625,MiB
+RAM rảnh,8,116.2265625,MiB
+RAM rảnh,9,116.265625,MiB
+RAM rảnh,10,116.30078125,MiB
+RAM rảnh,11,116.30078125,MiB
+RAM rảnh,12,116.30078125,MiB
+RAM rảnh,13,116.30078125,MiB
+RAM rảnh,14,116.30078125,MiB
+RAM rảnh,15,116.30078125,MiB
+RAM rảnh,16,116.30078125,MiB
+RAM rảnh,17,116.30078125,MiB
+RAM rảnh,18,116.30078125,MiB
+RAM rảnh,19,116.30078125,MiB
+RAM rảnh,20,116.46875,MiB
+RAM rảnh,21,116.46875,MiB
+RAM rảnh,22,116.46875,MiB
+RAM rảnh,23,116.46875,MiB
+RAM rảnh,24,116.4921875,MiB
+RAM rảnh,25,116.46875,MiB
+RAM rảnh,26,116.46875,MiB
+RAM rảnh,27,116.4765625,MiB
+RAM rảnh,28,116.4765625,MiB
+RAM rảnh,29,116.4765625,MiB
+RAM rảnh,30,116.5,MiB
+CPU cao điểm,1,56.8,%
+CPU cao điểm,2,50.4,%
+CPU cao điểm,3,42.6,%
+CPU cao điểm,4,0.0,%
+CPU cao điểm,5,0.0,%
+CPU cao điểm,6,33.2,%
+CPU cao điểm,7,0.0,%
+CPU cao điểm,8,42.6,%
+CPU cao điểm,9,16.6,%
+CPU cao điểm,10,14.3,%
+CPU cao điểm,11,49.9,%
+CPU cao điểm,12,28.7,%
+CPU cao điểm,13,66.5,%
+CPU cao điểm,14,14.3,%
+CPU cao điểm,15,83.1,%
+CPU cao điểm,16,33.2,%
+CPU cao điểm,17,28.7,%
+CPU cao điểm,18,49.9,%
+CPU cao điểm,19,57.3,%
+CPU cao điểm,20,0.0,%
+CPU cao điểm,21,28.7,%
+CPU cao điểm,22,49.9,%
+CPU cao điểm,23,14.3,%
+CPU cao điểm,24,83.1,%
+CPU cao điểm,25,16.6,%
+CPU cao điểm,26,86.0,%
+CPU cao điểm,27,49.9,%
+CPU cao điểm,28,43.0,%
+CPU cao điểm,29,49.9,%
+CPU cao điểm,30,42.6,%
+RAM cao điểm,1,118.6875,MiB
+RAM cao điểm,2,118.89453125,MiB
+RAM cao điểm,3,118.90234375,MiB
+RAM cao điểm,4,118.91796875,MiB
+RAM cao điểm,5,118.91796875,MiB
+RAM cao điểm,6,118.91796875,MiB
+RAM cao điểm,7,118.91796875,MiB
+RAM cao điểm,8,118.9375,MiB
+RAM cao điểm,9,118.9453125,MiB
+RAM cao điểm,10,119.46484375,MiB
+RAM cao điểm,11,119.4765625,MiB
+RAM cao điểm,12,119.5625,MiB
+RAM cao điểm,13,119.640625,MiB
+RAM cao điểm,14,119.65625,MiB
+RAM cao điểm,15,119.671875,MiB
+RAM cao điểm,16,119.68359375,MiB
+RAM cao điểm,17,119.6875,MiB
+RAM cao điểm,18,119.7109375,MiB
+RAM cao điểm,19,119.76953125,MiB
+RAM cao điểm,20,120.00390625,MiB
+RAM cao điểm,21,120.0390625,MiB
+RAM cao điểm,22,120.06640625,MiB
+RAM cao điểm,23,120.390625,MiB
+RAM cao điểm,24,120.484375,MiB
+RAM cao điểm,25,120.46875,MiB
+RAM cao điểm,26,120.5,MiB
+RAM cao điểm,27,120.5234375,MiB
+RAM cao điểm,28,120.53515625,MiB
+RAM cao điểm,29,120.83984375,MiB
+RAM cao điểm,30,120.8515625,MiB
+DNS gốc,1,80.41950000915676,ms
+DNS gốc,2,71.9822000246495,ms
+DNS gốc,3,76.33459998760372,ms
+DNS gốc,4,177.6696000015363,ms
+DNS gốc,5,72.7997999638319,ms
+DNS gốc,6,82.40950002800673,ms
+DNS gốc,7,125.88820001110435,ms
+DNS gốc,8,126.54289999045432,ms
+DNS gốc,9,72.79020000714809,ms
+DNS gốc,10,77.9694999800995,ms
+DNS gốc,11,78.54569994378835,ms
+DNS gốc,12,121.03280005976558,ms
+DNS gốc,13,74.81999997980893,ms
+DNS gốc,14,73.91279994044453,ms
+DNS gốc,15,81.68890001252294,ms
+DNS gốc,16,73.87520000338554,ms
+DNS gốc,17,395.1692000264302,ms
+DNS gốc,18,78.21289997082204,ms
+DNS gốc,19,74.45209997240454,ms
+DNS gốc,20,82.75930001400411,ms
+DNS gốc,21,77.83850003033876,ms
+DNS gốc,22,73.49450001493096,ms
+DNS gốc,23,78.90940003562719,ms
+DNS gốc,24,80.717199947685,ms
+DNS gốc,25,77.6141999522224,ms
+DNS gốc,26,82.7798000536859,ms
+DNS gốc,27,76.42970001325011,ms
+DNS gốc,28,89.28369998466223,ms
+DNS gốc,29,73.17680004052818,ms
+DNS gốc,30,79.38190002460033,ms
+DNS qua agent,1,231.88490001484752,ms
+DNS qua agent,2,102.0649999845773,ms
+DNS qua agent,3,106.20039992500097,ms
+DNS qua agent,4,179.05360006261617,ms
+DNS qua agent,5,93.78420002758503,ms
+DNS qua agent,6,92.73919998668134,ms
+DNS qua agent,7,99.6832000091672,ms
+DNS qua agent,8,104.0896000340581,ms
+DNS qua agent,9,95.47429997473955,ms
+DNS qua agent,10,94.70169991254807,ms
+DNS qua agent,11,99.0975999739021,ms
+DNS qua agent,12,98.24069996830076,ms
+DNS qua agent,13,100.0596999656409,ms
+DNS qua agent,14,147.9336000047624,ms
+DNS qua agent,15,96.561299986206,ms
+DNS qua agent,16,121.52980000246316,ms
+DNS qua agent,17,93.24650000780821,ms
+DNS qua agent,18,245.92290003784,ms
+DNS qua agent,19,93.31539995037019,ms
+DNS qua agent,20,224.11069995723665,ms
+DNS qua agent,21,91.9255999615416,ms
+DNS qua agent,22,112.09040007088333,ms
+DNS qua agent,23,101.26150003634393,ms
+DNS qua agent,24,89.80070007964969,ms
+DNS qua agent,25,193.84510000236332,ms
+DNS qua agent,26,57.73420003242791,ms
+DNS qua agent,27,211.02780010551214,ms
+DNS qua agent,28,95.44250008184463,ms
+DNS qua agent,29,235.2360999211669,ms
+DNS qua agent,30,102.5195000693202,ms
+Policy → agent,1,3870.169800007716,ms
+Policy → agent,2,3737.967499997467,ms
+Policy → agent,3,3634.12259996403,ms
+Policy → agent,4,3925.8564000483602,ms
+Policy → agent,5,3824.667099979706,ms
+Policy → agent,6,3890.6457000412047,ms
+Policy → agent,7,3616.285099997185,ms
+Policy → agent,8,3781.4507000148296,ms
+Policy → agent,9,4040.2454999275506,ms
+Policy → agent,10,3857.79439995531,ms
+Policy → agent,11,3689.0308000147343,ms
+Policy → agent,12,3942.855699919164,ms
+Policy → agent,13,3734.589700005017,ms
+Policy → agent,14,3826.6204999526963,ms
+Policy → agent,15,3782.809600001201,ms
+Policy → agent,16,3685.3949000360444,ms
+Policy → agent,17,3120.976399979554,ms
+Policy → agent,18,2793.1434999918565,ms
+Policy → agent,19,2858.9602999854833,ms
+Policy → agent,20,3197.5486999144778,ms
+Policy → agent,21,4716.139800031669,ms
+Policy → agent,22,3515.6166000524536,ms
+Policy → agent,23,3900.9924000129104,ms
+Policy → agent,24,4027.5437999516726,ms
+Policy → agent,25,3911.983500001952,ms
+Policy → agent,26,3890.073799993843,ms
+Policy → agent,27,3996.284000109881,ms
+Policy → agent,28,3656.582299969159,ms
+Policy → agent,29,3801.488299970515,ms
+Policy → agent,30,3768.782400060445,ms

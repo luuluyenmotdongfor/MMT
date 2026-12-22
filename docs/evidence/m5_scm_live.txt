@@ -1,0 +1,2 @@
+﻿SCM tu phuc hoi OGKAgent (PID 29996 -> 14968) san sang sau: 6.815 giay
+Kill Tray (PID 12620) -> Fail-stop control.ready=True -> Service tu bat lai Tray moi (PID 31480) sau: 1.579 giay
